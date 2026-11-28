@@ -153,7 +153,7 @@ The project deploys as one **Cloudflare Worker with Static Assets**.
    ```
    Copy the `database_id` output and update it in `wrangler.toml`.
 
-3. **Apply Database Migrations**. Do this *before* deploying new code, including before pushing to `main`:
+3. **Apply Database Migrations** before deploying from your own computer. A push to `main` runs them automatically, so the GitHub token needs permission to edit D1 as well as Workers:
    ```bash
    npm run d1:migrate
    ```

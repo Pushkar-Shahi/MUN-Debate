@@ -26,6 +26,14 @@ jobs:
       - name: Build platform
         run: npm run build
 
+      # Runs only migrations the database has not had yet. If it fails, nothing is deployed.
+      - name: Apply database migrations
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '1da692b23c03e8db6afb8db5a44df2f9' }}
+          command: d1 migrations apply DB --remote
+
       - name: Deploy to Cloudflare
         uses: cloudflare/wrangler-action@v3
         with:
