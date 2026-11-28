@@ -170,7 +170,9 @@ export function useTriggerSync() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (sourceId: string) => api.triggerSourceSync(sourceId),
-    onSuccess: () => {
+    meta: { handlesError: true }, // the Sources page shows its own banner
+    // A failed sync changes the source's health too
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['sources'] });
       qc.invalidateQueries({ queryKey: ['sync-runs'] });
       qc.invalidateQueries({ queryKey: ['events'] });
@@ -241,7 +243,6 @@ export function useVerificationSummary() {
       const res = await api.fetchVerificationSummary();
       return res.data;
     },
-    refetchInterval: 30000,
   });
 }
 
@@ -249,6 +250,7 @@ export function useRunVerificationAudit() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: api.runFullVerificationAudit,
+    meta: { handlesError: true },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['verification-summary'] });
       qc.invalidateQueries({ queryKey: ['events'] });

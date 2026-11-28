@@ -96,7 +96,7 @@ export function EventsPage() {
           <p style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
             {filters.scope === 'archived'
               ? `${total} concluded competitions preserved for historical reference and circuit tracking`
-              : `${total} verified opportunities discovered across Model UN, Debates, Training Workshops, Moot Courts, and Case Competitions`}
+              : `${total} opportunities across Model UN, Debates, Training Workshops, Moot Courts, and Case Competitions`}
           </p>
         </div>
       </div>

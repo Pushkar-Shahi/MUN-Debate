@@ -1,8 +1,10 @@
 // ============================================================
-// Auth Context — Mock Authentication Provider
+// Auth Context — accounts live on the server
 // ============================================================
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import { request } from '../services/api';
+import { CURRENT_USER_ID_KEY, DEMO_MODE, SESSION_EXPIRED_EVENT } from '../services/config';
 
 export interface User {
   id: string;
@@ -13,186 +15,92 @@ export interface User {
   createdAt: string;
 }
 
+type AuthResult = Promise<{ success: boolean; error?: string }>;
+
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  signup: (name: string, email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  login: (email: string, password: string) => AuthResult;
+  signup: (name: string, email: string, password: string) => AuthResult;
   logout: () => void;
-  updateProfile: (updates: Partial<User>) => void;
 }
 
-const AUTH_STORAGE_KEY = 'mun_debate_auth_v1';
-const USERS_STORAGE_KEY = 'mun_debate_users_v1';
+const DEMO_USER_KEY = 'mun_debate_auth_v1';
+// Earlier versions kept accounts, with readable passwords, in the browser.
+const OLD_ACCOUNTS_KEY = 'mun_debate_users_v1';
 
-// Key used to tell the api service which user is logged in so data is namespaced
-export const CURRENT_USER_ID_KEY = 'mun_debate_current_user_id';
-
-interface StoredUser extends User {
-  password: string;
+function readDemoUser(): User | null {
+  try {
+    return JSON.parse(localStorage.getItem(DEMO_USER_KEY) || 'null') as User | null;
+  } catch {
+    return null;
+  }
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [user, setUser] = useState<User | null>(() => (DEMO_MODE ? readDemoUser() : null));
+  const [isLoading, setIsLoading] = useState(!DEMO_MODE);
 
-  // Restore session on mount
+  // Restore the session on mount
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(AUTH_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as User;
-        setUser(parsed);
-        // Restore current user id for data namespacing
-        localStorage.setItem(CURRENT_USER_ID_KEY, parsed.id);
-      }
+      localStorage.removeItem(OLD_ACCOUNTS_KEY);
+      if (!DEMO_MODE) localStorage.removeItem(DEMO_USER_KEY);
     } catch {
-      // ignore
+      // storage blocked: there is nothing to clean up
     }
-    setIsLoading(false);
+    if (DEMO_MODE) return;
+    request<{ data: User }>('/auth/me')
+      .then(res => setUser(res.data))
+      .catch(() => setUser(null))
+      .finally(() => setIsLoading(false));
   }, []);
 
-  // Persist session changes
   useEffect(() => {
-    if (user) {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-      localStorage.setItem(CURRENT_USER_ID_KEY, user.id);
+    const expire = () => setUser(null);
+    window.addEventListener(SESSION_EXPIRED_EVENT, expire);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expire);
+  }, []);
+
+  const signIn = useCallback(async (path: 'login' | 'signup', fields: { name?: string; email: string; password: string }): AuthResult => {
+    try {
+      let signedIn: User;
+      if (DEMO_MODE) {
+        // No password is checked or stored: the demo's data never leaves this browser.
+        const email = fields.email.toLowerCase();
+        signedIn = { id: `demo_${email}`, name: fields.name || email.split('@')[0], email, role: 'admin', createdAt: new Date().toISOString() };
+        // Set before the state update so the demo store reads the right user's data
+        localStorage.setItem(DEMO_USER_KEY, JSON.stringify(signedIn));
+        localStorage.setItem(CURRENT_USER_ID_KEY, signedIn.id);
+      } else {
+        signedIn = (await request<{ data: User }>(`/auth/${path}`, { method: 'POST', body: JSON.stringify(fields) })).data;
+      }
+      setUser(signedIn);
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Sign-in failed.' };
+    }
+  }, []);
+
+  const login = useCallback((email: string, password: string) => signIn('login', { email, password }), [signIn]);
+  const signup = useCallback((name: string, email: string, password: string) => signIn('signup', { name, email, password }), [signIn]);
+
+  const logout = useCallback(async () => {
+    if (DEMO_MODE) {
+      localStorage.removeItem(DEMO_USER_KEY);
+      localStorage.removeItem(CURRENT_USER_ID_KEY);
     } else {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-      localStorage.removeItem(CURRENT_USER_ID_KEY);
-    }
-  }, [user]);
-
-  function getUsers(): StoredUser[] {
-    try {
-      const data = localStorage.getItem(USERS_STORAGE_KEY);
-      if (data) {
-        const parsed = JSON.parse(data);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      try {
+        await request('/auth/logout', { method: 'POST' });
+      } catch {
+        window.alert('Could not reach the server, so you are still signed in. Please try again.');
+        return;
       }
-      // Seed default demo user accounts so login works immediately
-      const defaultUsers: StoredUser[] = [
-        {
-          id: 'usr_demo_delegate',
-          name: 'Aarav Sharma (Demo)',
-          email: 'demo@mun.org',
-          password: 'password123',
-          role: 'user',
-          createdAt: new Date().toISOString(),
-        },
-        {
-          id: 'usr_admin',
-          name: 'Platform Admin',
-          email: 'admin@mun.org',
-          password: 'password123',
-          role: 'admin',
-          createdAt: new Date().toISOString(),
-        },
-      ];
-      saveUsers(defaultUsers);
-      return defaultUsers;
-    } catch {
-      return [];
-    }
-  }
-
-  function saveUsers(users: StoredUser[]) {
-    try {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
-    } catch {
-      // ignore
-    }
-  }
-
-  const login = useCallback(async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
-    // Simulate slight network delay
-    await new Promise(r => setTimeout(r, 400));
-
-    const users = getUsers();
-    const found = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-
-    if (!found) {
-      return { success: false, error: 'No account found with this email address.' };
-    }
-    if (found.password !== password) {
-      return { success: false, error: 'Incorrect password. Please try again.' };
-    }
-
-    const { password: _, ...userWithoutPw } = found;
-    // Set synchronously before state update so API queries immediately resolve the active user
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userWithoutPw));
-      localStorage.setItem(CURRENT_USER_ID_KEY, userWithoutPw.id);
-    } catch {
-      // ignore
-    }
-    setUser(userWithoutPw);
-    return { success: true };
-  }, []);
-
-  const signup = useCallback(async (name: string, email: string, password: string): Promise<{ success: boolean; error?: string }> => {
-    await new Promise(r => setTimeout(r, 400));
-
-    const users = getUsers();
-    const exists = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (exists) {
-      return { success: false, error: 'An account with this email already exists.' };
-    }
-
-    const newUser: StoredUser = {
-      id: `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      name,
-      email: email.toLowerCase(),
-      password,
-      role: 'user',
-      createdAt: new Date().toISOString(),
-    };
-
-    const updatedUsers = [...users, newUser];
-    saveUsers(updatedUsers);
-
-    const { password: _, ...userWithoutPw } = newUser;
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userWithoutPw));
-      localStorage.setItem(CURRENT_USER_ID_KEY, userWithoutPw.id);
-    } catch {
-      // ignore
-    }
-    setUser(userWithoutPw);
-    return { success: true };
-  }, []);
-
-  const logout = useCallback(() => {
-    try {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
-      localStorage.removeItem(CURRENT_USER_ID_KEY);
-    } catch {
-      // ignore
     }
     setUser(null);
-  }, []);
-
-  const updateProfile = useCallback((updates: Partial<User>) => {
-    setUser(prev => {
-      if (!prev) return prev;
-      const updated = { ...prev, ...updates };
-      // Also update in stored users list
-      const users = getUsers();
-      const idx = users.findIndex(u => u.id === prev.id);
-      if (idx >= 0) {
-        users[idx] = { ...users[idx], ...updates };
-        saveUsers(users);
-      }
-      try {
-        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
-      } catch {
-        // ignore
-      }
-      return updated;
-    });
   }, []);
 
   const value = useMemo(() => ({
@@ -202,8 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     login,
     signup,
     logout,
-    updateProfile,
-  }), [user, isLoading, login, signup, logout, updateProfile]);
+  }), [user, isLoading, login, signup, logout]);
 
   return (
     <AuthContext.Provider value={value}>

@@ -244,7 +244,7 @@ export function DashboardPage() {
               Discover Opportunities
             </h2>
             <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
-              Handpicked and verified conferences, tournaments, workshops, and student competitions
+              Conferences, tournaments, workshops, and student competitions
             </p>
           </div>
 

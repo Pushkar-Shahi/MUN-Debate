@@ -3,7 +3,8 @@
 // Version: 1.0.0
 // ============================================================
 
-const CACHE_NAME = 'mun-debate-cache-v1';
+// v2 drops caches that may hold account data from API responses
+const CACHE_NAME = 'mun-debate-cache-v2';
 
 // Static assets to precache on install
 const PRECACHE_ASSETS = [
@@ -53,6 +54,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   const url = new URL(request.url);
+
+  // API answers hold account data: never cache them or serve them from cache
+  if (url.pathname.startsWith('/api/')) return;
 
   // 1. Navigation requests (HTML pages for SPA routing)
   if (request.mode === 'navigate') {
