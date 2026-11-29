@@ -51,7 +51,7 @@ MUN & Debate Central eliminates the friction of manually visiting dozens of circ
 ---
 
 ### 7. **Accounts & Permissions**
-- **Server accounts (`/login`)**: Students sign up with name, email and password. Passwords are stored only as salted PBKDF2 hashes.
+- **Server accounts (`/login`)**: Students sign up with name, email and password. The browser turns the password into a key (PBKDF2-SHA256, 600,000 rounds) and sends only that key; the server stores a salted hash of it. This keeps each request within the free Workers plan.
 - **Sessions**: An HttpOnly cookie that lasts 30 days. Sign-in and sign-up attempts are rate limited.
 - **Private data**: Saved events, notes, preferences and notifications belong to one account.
 - **Administrators**: Only they can add or edit events and sources.

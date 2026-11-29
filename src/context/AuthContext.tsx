@@ -5,6 +5,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { request } from '../services/api';
 import { CURRENT_USER_ID_KEY, DEMO_MODE, SESSION_EXPIRED_EVENT } from '../services/config';
+import { derivePasswordKey } from '../services/passwordKey';
 
 export interface User {
   id: string;
@@ -76,7 +77,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem(DEMO_USER_KEY, JSON.stringify(signedIn));
         localStorage.setItem(CURRENT_USER_ID_KEY, signedIn.id);
       } else {
-        signedIn = (await request<{ data: User }>(`/auth/${path}`, { method: 'POST', body: JSON.stringify(fields) })).data;
+        const { password, ...profile } = fields;
+        const body = JSON.stringify({ ...profile, passwordKey: await derivePasswordKey(password, profile.email) });
+        signedIn = (await request<{ data: User }>(`/auth/${path}`, { method: 'POST', body })).data;
       }
       setUser(signedIn);
       return { success: true };

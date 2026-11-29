@@ -17,21 +17,16 @@ export interface RateLimiter {
 }
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
-// shortcut: 100,000 is the most the Workers runtime allows for PBKDF2; use a stronger scheme if it ever offers one.
-const PBKDF2_ITERATIONS = 100_000;
 
 const encoder = new TextEncoder();
 const toHex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 const randomHex = (length: number) => toHex(crypto.getRandomValues(new Uint8Array(length)));
 const sha256 = async (text: string) => toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text))));
 
-async function hashPassword(password: string, salt: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: PBKDF2_ITERATIONS }, key, 256,
-  );
-  return toHex(new Uint8Array(bits));
-}
+// The browser has already done the slow PBKDF2 work (src/services/passwordKey.ts), which keeps each
+// request within the free plan. The key still works like a password, so only its salted hash is stored.
+const isPasswordKey = (value: string) => /^[a-f0-9]{64}$/.test(value);
+const hashKey = (passwordKey: string, salt: string) => sha256(`${salt}:${passwordKey}`);
 
 // Takes the same time wherever the two hashes first differ.
 function sameHash(a: string, b: string): boolean {
@@ -82,7 +77,7 @@ async function readCredentials(request: Request) {
   return {
     name: typeof body?.name === 'string' ? body.name.trim() : '',
     email: typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '',
-    password: typeof body?.password === 'string' ? body.password : '',
+    passwordKey: typeof body?.passwordKey === 'string' ? body.passwordKey : '',
   };
 }
 
@@ -90,11 +85,12 @@ const TOO_MANY = 'Too many attempts. Wait a minute and try again.';
 const WRONG_LOGIN = 'Wrong email or password.';
 
 export async function signup(db: D1Database, limiter: RateLimiter, request: Request): Promise<Response> {
-  const { name, email, password } = await readCredentials(request);
+  const { name, email, passwordKey } = await readCredentials(request);
   if (await tooManyAttempts(limiter, request, email)) return errorResponse(TOO_MANY, 429);
   if (!name || name.length > 100) return errorResponse('Enter your name (up to 100 characters).');
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return errorResponse('Enter a valid email address.');
-  if (password.length < 8 || password.length > 128) return errorResponse('Use a password of 8 to 128 characters.');
+  // The browser checks password length; the server only ever sees the key.
+  if (!isPasswordKey(passwordKey)) return errorResponse('Reload the page and try again.');
 
   const salt = randomHex(16);
   const user: SessionUser = { id: crypto.randomUUID(), name, email, role: 'user', createdAt: new Date().toISOString() };
@@ -102,23 +98,23 @@ export async function signup(db: D1Database, limiter: RateLimiter, request: Requ
   const result = await db.prepare(
     `INSERT OR IGNORE INTO users (id, name, email, password_hash, password_salt, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`
-  ).bind(user.id, name, email, await hashPassword(password, salt), salt, user.createdAt).run();
+  ).bind(user.id, name, email, await hashKey(passwordKey, salt), salt, user.createdAt).run();
   if (!result.meta.changes) return errorResponse('An account with this email already exists.', 409);
 
   return startSession(db, request, user, 201);
 }
 
 export async function login(db: D1Database, limiter: RateLimiter, request: Request): Promise<Response> {
-  const { email, password } = await readCredentials(request);
+  const { email, passwordKey } = await readCredentials(request);
   if (await tooManyAttempts(limiter, request, email)) return errorResponse(TOO_MANY, 429);
-  if (!email || !password || password.length > 128) return errorResponse(WRONG_LOGIN, 401);
+  if (!email || !isPasswordKey(passwordKey)) return errorResponse(WRONG_LOGIN, 401);
 
   const row = await db.prepare(
     `SELECT id, name, email, role, created_at AS createdAt, password_hash, password_salt
      FROM users WHERE email = ?`
   ).bind(email).first<SessionUser & { password_hash: string; password_salt: string }>();
   // Hash even for unknown emails, so response time does not reveal which accounts exist.
-  const hash = await hashPassword(password, row?.password_salt ?? 'no-such-account');
+  const hash = await hashKey(passwordKey, row?.password_salt ?? 'no-such-account');
   if (!row || !sameHash(hash, row.password_hash)) return errorResponse(WRONG_LOGIN, 401);
 
   const { password_hash: _hash, password_salt: _salt, ...user } = row;

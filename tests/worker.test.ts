@@ -25,7 +25,9 @@ function createDb() {
   return { sqlite, prepare: (sql: string) => statement(sql) };
 }
 
-const PASSWORD = 'correct horse battery';
+// The browser sends a key derived from the password; to the server it is 64 hex characters.
+const KEY = 'ab12'.repeat(16);
+const OTHER_KEY = 'cd34'.repeat(16);
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
 
 function createApp({ allowAttempts = true } = {}) {
@@ -49,7 +51,7 @@ function createApp({ allowAttempts = true } = {}) {
   }
 
   async function signUp(email: string, { admin = false } = {}) {
-    const res = await call('POST', '/api/auth/signup', { body: { name: 'Test', email, password: PASSWORD } });
+    const res = await call('POST', '/api/auth/signup', { body: { name: 'Test', email, passwordKey: KEY } });
     assert.equal(res.status, 201);
     if (admin) db.sqlite.prepare("UPDATE users SET role = 'admin' WHERE email = ?").run(email);
     return res.setCookie.split(';')[0];
@@ -107,40 +109,64 @@ test('forged, expired and logged-out sessions are refused', async () => {
   assert.equal((await call('GET', '/api/auth/me', { cookie: second })).status, 401);
 });
 
-test('accounts store only a password hash and sign in with the right password', async () => {
+test('accounts store only a salted hash of the password key', async () => {
   const { db, call } = createApp();
   const signup = await call('POST', '/api/auth/signup', {
-    body: { name: 'Asha', email: 'Asha@Example.test', password: PASSWORD },
+    body: { name: 'Asha', email: 'Asha@Example.test', passwordKey: KEY },
   });
   assert.equal(signup.status, 201);
   assert.equal(signup.json.data.email, 'asha@example.test');
   assert.equal(signup.json.data.role, 'user');
   for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/']) assert.match(signup.setCookie, new RegExp(flag));
-  assert.ok(!JSON.stringify(db.sqlite.prepare('SELECT * FROM users').all()).includes(PASSWORD));
+  assert.ok(!JSON.stringify(db.sqlite.prepare('SELECT * FROM users').all()).includes(KEY));
   const token = signup.setCookie.match(/session=([^;]+)/)![1];
   assert.ok(!JSON.stringify(db.sqlite.prepare('SELECT * FROM sessions').all()).includes(token));
 
-  const login = (password: string, email = 'asha@example.test') =>
-    call('POST', '/api/auth/login', { body: { email, password } });
-  assert.equal((await login('wrong password')).status, 401);
-  assert.equal((await login(PASSWORD, 'nobody@example.test')).status, 401);
-  assert.equal((await login(PASSWORD)).status, 200);
+  // Two accounts with the same key must not store the same hash
+  await call('POST', '/api/auth/signup', { body: { name: 'B', email: 'b@example.test', passwordKey: KEY } });
+  const hashes = db.sqlite.prepare('SELECT password_hash FROM users').all().map((r: any) => r.password_hash);
+  assert.equal(new Set(hashes).size, 2);
+
+  const login = (passwordKey: string, email = 'asha@example.test') =>
+    call('POST', '/api/auth/login', { body: { email, passwordKey } });
+  assert.equal((await login(OTHER_KEY)).status, 401);
+  assert.equal((await login(KEY, 'nobody@example.test')).status, 401);
+  assert.equal((await login(KEY)).status, 200);
 });
 
-test('sign-up rejects duplicates, weak passwords and bad input', async () => {
+test('the server does no slow password work, so it fits the free plan', async () => {
+  const { call } = createApp();
+  const real = crypto.subtle.deriveBits;
+  let slowCalls = 0;
+  crypto.subtle.deriveBits = (...args: Parameters<typeof real>) => {
+    slowCalls++;
+    return real.apply(crypto.subtle, args);
+  };
+  try {
+    const body = { name: 'A', email: 'a@example.test', passwordKey: KEY };
+    assert.equal((await call('POST', '/api/auth/signup', { body })).status, 201);
+    assert.equal((await call('POST', '/api/auth/login', { body })).status, 200);
+  } finally {
+    crypto.subtle.deriveBits = real;
+  }
+  assert.equal(slowCalls, 0);
+});
+
+test('sign-up rejects duplicates, raw passwords and bad input', async () => {
   const { call, signUp } = createApp();
   await signUp('taken@example.test');
   const signup = (body: unknown) => call('POST', '/api/auth/signup', { body });
-  assert.equal((await signup({ name: 'B', email: 'TAKEN@example.test', password: PASSWORD })).status, 409);
-  assert.equal((await signup({ name: 'B', email: 'b@example.test', password: 'short' })).status, 400);
-  assert.equal((await signup({ name: 'B', email: 'not-an-email', password: PASSWORD })).status, 400);
-  assert.equal((await signup({ name: '', email: 'c@example.test', password: PASSWORD })).status, 400);
+  assert.equal((await signup({ name: 'B', email: 'TAKEN@example.test', passwordKey: KEY })).status, 409);
+  assert.equal((await signup({ name: 'B', email: 'b@example.test', password: 'a long raw password' })).status, 400);
+  assert.equal((await signup({ name: 'B', email: 'b@example.test', passwordKey: 'abc' })).status, 400);
+  assert.equal((await signup({ name: 'B', email: 'not-an-email', passwordKey: KEY })).status, 400);
+  assert.equal((await signup({ name: '', email: 'c@example.test', passwordKey: KEY })).status, 400);
   assert.equal((await signup('not json')).status, 400);
 });
 
 test('too many sign-in attempts are slowed down', async () => {
   const { call } = createApp({ allowAttempts: false });
-  const body = { name: 'A', email: 'a@example.test', password: PASSWORD };
+  const body = { name: 'A', email: 'a@example.test', passwordKey: KEY };
   assert.equal((await call('POST', '/api/auth/login', { body })).status, 429);
   assert.equal((await call('POST', '/api/auth/signup', { body })).status, 429);
 });
