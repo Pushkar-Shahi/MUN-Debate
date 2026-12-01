@@ -5,7 +5,7 @@
 import { useNavigate } from 'react-router-dom';
 import {
   MapPin, Calendar, Clock, ExternalLink, Bookmark, BookmarkCheck,
-  Globe, Users, Tag, DollarSign, Building,
+  Users, DollarSign, Building,
 } from 'lucide-react';
 import { CATEGORY_LABELS, STATUS_LABELS, type EventRecord } from '../../types';
 import { formatDate, getCountdown, getStatusBadgeClass, formatCurrency } from '../../utils';
@@ -14,10 +14,9 @@ import { resolveSafeCircuitUrl } from '../../services/dataVerifier';
 
 interface EventCardProps {
   event: EventRecord & { saved_status?: string; saved_id?: string };
-  compact?: boolean;
 }
 
-export function EventCard({ event, compact }: EventCardProps) {
+export function EventCard({ event }: EventCardProps) {
   const navigate = useNavigate();
   const saveEvent = useSaveEvent();
   const deleteSaved = useDeleteSavedEvent();

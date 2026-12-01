@@ -5,8 +5,7 @@
 import { useState, useRef, useEffect } from 'react';
 import {
   Search, SlidersHorizontal, X, ArrowUpDown, LayoutGrid, List,
-  Calendar, MapPin, Tag, Download, FileSpreadsheet, Check,
-  ChevronLeft, ChevronRight, Layers, Flame, Clock, Archive, ShieldCheck,
+  Download, FileSpreadsheet, ChevronLeft, ChevronRight, Layers, Flame, Clock, Archive, ShieldCheck,
 } from 'lucide-react';
 import type { EventCategory, EventFilters, EventMode, RegistrationStatus, FeeStatus } from '../../types';
 import { CATEGORY_LABELS, LOCATION_PRESETS } from '../../types';
@@ -15,8 +14,8 @@ import { downloadCSV, downloadICS } from '../../services/api';
 interface EventFiltersBarProps {
   filters: EventFilters;
   onChange: (filters: EventFilters) => void;
-  viewMode: 'grid' | 'compact' | 'table';
-  onViewModeChange: (mode: 'grid' | 'compact' | 'table') => void;
+  viewMode: 'grid' | 'compact';
+  onViewModeChange: (mode: 'grid' | 'compact') => void;
   totalCount?: number;
 }
 
@@ -86,7 +85,7 @@ export function EventFiltersBar({
 
   const handleCategoryClick = (cat?: EventCategory) => {
     if (!cat) {
-      const { categories, ...rest } = filters;
+      const { categories: _categories, ...rest } = filters;
       onChange({ ...rest, page: 1 });
     } else {
       const isAlready = filters.categories?.includes(cat);
@@ -114,7 +113,7 @@ export function EventFiltersBar({
 
   const handleLocationClick = (loc?: string) => {
     if (!loc) {
-      const { locations, ...rest } = filters;
+      const { locations: _locations, ...rest } = filters;
       onChange({ ...rest, page: 1 });
     } else {
       const isAlready = filters.locations?.includes(loc);

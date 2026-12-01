@@ -2,20 +2,16 @@
 // Completed Page — Past Participations & Trophy Cabinet
 // ============================================================
 
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Trophy, Award, Medal, Calendar, MapPin, CheckCircle,
-  ExternalLink, Plus,
+  Trophy, CheckCircle,
 } from 'lucide-react';
-import { useSavedEvents, useUpdateSavedEvent } from '../hooks';
-import { CATEGORY_LABELS } from '../types';
+import { useSavedEvents } from '../hooks';
 import { formatDate } from '../utils';
 
 export function CompletedPage() {
   const navigate = useNavigate();
-  const { data: savedList, isLoading } = useSavedEvents();
-  const updateSaved = useUpdateSavedEvent();
+  const { data: savedList } = useSavedEvents();
 
   const saved = savedList || [];
   const completed = saved.filter(s => s.status === 'participated' || s.status === 'won_award');

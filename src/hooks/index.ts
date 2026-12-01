@@ -73,17 +73,6 @@ export function useCreateEvent() {
   });
 }
 
-export function useUpdateEvent() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Record<string, unknown> }) => api.updateEvent(id, data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['events'] });
-      qc.invalidateQueries({ queryKey: ['event'] });
-    },
-  });
-}
-
 // --- Saved Events ---
 export function useSavedEvents(status?: string, sortBy?: string) {
   return useQuery({
@@ -145,17 +134,6 @@ export function useSources() {
   });
 }
 
-export function useSource(id: string) {
-  return useQuery({
-    queryKey: ['source', id],
-    queryFn: async () => {
-      const res = await api.fetchSource(id);
-      return res.data;
-    },
-    enabled: !!id,
-  });
-}
-
 export function useCreateSource() {
   const qc = useQueryClient();
   return useMutation({
@@ -174,20 +152,8 @@ export function useTriggerSync() {
     // A failed sync changes the source's health too
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['sources'] });
-      qc.invalidateQueries({ queryKey: ['sync-runs'] });
       qc.invalidateQueries({ queryKey: ['events'] });
       qc.invalidateQueries({ queryKey: ['dashboard-stats'] });
-    },
-  });
-}
-
-// --- Sync Runs ---
-export function useSyncRuns(sourceId?: string) {
-  return useQuery({
-    queryKey: ['sync-runs', sourceId],
-    queryFn: async () => {
-      const res = await api.fetchSyncRuns(sourceId);
-      return res.data;
     },
   });
 }

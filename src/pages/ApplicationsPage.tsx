@@ -2,16 +2,14 @@
 // Applications Page — Kanban Application Pipeline Tracker
 // ============================================================
 
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  FileText, ArrowRight, ArrowLeft, Clock, MapPin, ExternalLink,
-  CheckCircle, Plus,
+  FileText, ArrowRight, ArrowLeft, Clock,
 } from 'lucide-react';
 import { useSavedEvents, useUpdateSavedEvent } from '../hooks';
 import type { TrackingStatus } from '../types';
 import { CATEGORY_LABELS } from '../types';
-import { formatDateShort, getCountdown } from '../utils';
+import { getCountdown } from '../utils';
 
 const PIPELINE_COLUMNS: { id: TrackingStatus; label: string; color: string }[] = [
   { id: 'shortlisted', label: 'Shortlisted', color: 'var(--color-text-accent)' },
@@ -23,7 +21,7 @@ const PIPELINE_COLUMNS: { id: TrackingStatus; label: string; color: string }[] =
 
 export function ApplicationsPage() {
   const navigate = useNavigate();
-  const { data: savedList, isLoading } = useSavedEvents();
+  const { data: savedList } = useSavedEvents();
   const updateSaved = useUpdateSavedEvent();
 
   const saved = savedList || [];

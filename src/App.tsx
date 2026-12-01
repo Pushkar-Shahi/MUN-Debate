@@ -64,7 +64,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 // Clear react-query cache when user logs out so stale data isn't shown
 function AuthCacheClearer() {
-  const { isAuthenticated, user } = useAuth();
+  const { user } = useAuth();
   const qc = useQueryClient();
   const prevUserId = useRef<string | null>(null);
 

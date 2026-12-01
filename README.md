@@ -16,10 +16,9 @@ MUN & Debate Central eliminates the friction of manually visiting dozens of circ
   - **Geographic Circuits**: Delhi NCR, Mumbai, Bangalore, Jaipur, International, or Online.
   - **Registration Status & Fee**: Free / Paid / Scholarship available, Open, Closing Soon.
   - **Closing Window Filter**: Filter events closing within 24 hours, 3 days, 7 days, or 14 days.
-- **Three Flexible View Modes**:
+- **Two View Modes**:
   - **Grid View**: Rich cards with countdown badges, host information, fee status, and direct action buttons.
   - **Compact List View**: Sleek rows optimized for scanning large circuits rapidly.
-  - **Table View**: Tabular data layout with column sorting and quick external links.
 
 ### 2. **High-Urgency Deadline Radar (`/closing-soon`)**
 - Live countdown gauges with urgency styling:
@@ -37,10 +36,10 @@ MUN & Debate Central eliminates the friction of manually visiting dozens of circ
 - **Five Pipeline Stages**: Shortlisted → Planning to Apply → Applied / Submitted → Seat Confirmed → Active Preparation.
 - **Interactive Kanban Board**: Move events between application stages.
 - **Delegate Notes & Checklists**: Track custom preparation tasks (position paper drafts, resolution clauses, team contact details).
-- **Portfolio & Trophy Cabinet (`/completed`)**: Record awards won (Best Delegate, High Commendation, Speaker Citations) and past participation history.
+- **Portfolio & Trophy Cabinet (`/completed`)**: Events marked *Participated* or *Won Award* are collected here. There is no field yet for typing award details.
 
 ### 5. **Data Sources & Crawler Health (`/sources`)**
-- Directory of 10+ discovery sources: MyMUN, MUN.Events, Delhi MUN Circuit, Behes, Unstop, ISDS, Lawctopus, LawLit, and more.
+- Directory of 10+ discovery sources: MyMUN, MUN.Events, Delhi MUN Circuit, Behes, Unstop, ISDS, Lawctopus, LawLit, and more. The collector reads Lawctopus's RSS feed and Google News searches; it does not read the other sites directly.
 - Health status monitors (Healthy, Delayed, Manual Only) and events discovered metrics.
 - **On-Demand Sync** (administrators): Sync an individual source. A feed that cannot be read is recorded as failed.
 - **Custom Source Registry** (administrators): Register new circuit sources, RSS feeds, or manual entry links.
@@ -126,6 +125,12 @@ npm run dev:demo
 npm test
 ```
 
+```bash
+npm run lint
+```
+
+Pull requests run lint, tests and the build. A push to `main` runs the tests and build before it updates the database and deploys.
+
 ### Building for Production
 
 ```bash
@@ -174,26 +179,11 @@ The web app and the API must be served from the same address, because sign-in us
 
 ---
 
-## 🤖 Automated Discovery & Crawler Pipeline
+## 🤖 Automated Discovery
 
-MUN & Debate Central features a multi-tiered ingestion engine to discover competitions, conferences, moot courts, and workshops automatically:
-
-1. **Standalone CLI Crawler**:
-   ```bash
-   # Run discovery preview (dry-run)
-   npm run crawl:dry
-
-   # Run live ingestion
-   npm run crawl
-   ```
-   Scans RSS opportunity streams, legal journals, and circuit intelligence queries across Indian and international circuits. A detail that a post does not state, such as a deadline or event date, is left unknown.
-
-2. **Automated Scheduled Ingestion (GitHub Actions & Cloudflare Cron)**:
-   - **GitHub Actions Workflow** ([.github/workflows/scheduled-crawler.yml](file:///.github/workflows/scheduled-crawler.yml)): Runs daily at `06:00 UTC` to scan circuit feeds and ingest newly announced opportunities.
-   - **Cloudflare Worker Cron Trigger** ([worker/index.ts](file:///worker/index.ts)): Configured in `wrangler.toml` (`0 */6 * * *`) to automatically query active sources and generate approaching deadline notifications every 6 hours.
-
-3. **On-Demand Source Sync in UI**:
-   - Administrators can go to **Sources** (`/sources`) and click **"Sync"** on a source to fetch its feed immediately.
+- **Every 6 hours** (Cloudflare Cron, set in `wrangler.toml`) the server checks five active sources, longest unchecked first, and creates deadline alerts.
+- **On demand**, administrators can sync one source or all of them from **Sources** (`/sources`).
+- Words are matched whole when guessing an event's type, city and format. A detail that a post does not state, such as a deadline or event date, is left unknown.
 
 ---
 

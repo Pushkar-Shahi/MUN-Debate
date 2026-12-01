@@ -2,7 +2,7 @@
 // MUN & Debate Central — Comprehensive Seed & Mock Dataset
 // ============================================================
 
-import type { EventRecord, Source, SavedEvent, Notification, DashboardStats, UserPreferences } from '../types';
+import type { EventRecord, Source, SavedEvent, Notification, UserPreferences } from '../types';
 
 export const INITIAL_SOURCES: Source[] = [
   {

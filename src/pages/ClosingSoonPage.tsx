@@ -5,11 +5,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Clock, AlertTriangle, ExternalLink, Calendar, MapPin, DollarSign,
-  Download, Bookmark, BookmarkCheck, ArrowRight,
+  Clock, ExternalLink, MapPin, DollarSign,
+  Download, Bookmark, BookmarkCheck,
 } from 'lucide-react';
 import { useClosingSoon, useSaveEvent, useDeleteSavedEvent } from '../hooks';
-import { formatDate, getCountdown, getStatusBadgeClass, formatCurrency } from '../utils';
+import { formatDate, getCountdown, formatCurrency } from '../utils';
 import { CATEGORY_LABELS } from '../types';
 import { downloadICS } from '../services/api';
 

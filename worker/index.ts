@@ -772,23 +772,6 @@ async function getClosingSoon(db: D1Database, url: URL, userId: string): Promise
   });
 }
 
-// --- Duplicate Reviews ---
-async function getDuplicateReviews(db: D1Database): Promise<Response> {
-  const reviews = await db.prepare(
-    `SELECT dr.*,
-     ea.title as event_a_title, ea.organizer as event_a_organizer,
-     eb.title as event_b_title, eb.organizer as event_b_organizer
-     FROM duplicate_reviews dr
-     JOIN events ea ON dr.event_id_a = ea.id
-     JOIN events eb ON dr.event_id_b = eb.id
-     WHERE dr.status = 'pending'
-     ORDER BY dr.similarity_score DESC
-     LIMIT 50`
-  ).all();
-
-  return jsonResponse({ success: true, data: reviews.results ?? [] });
-}
-
 // --- Helper Functions ---
 function parseEventRow(row: unknown): Record<string, unknown> {
   const r = row as Record<string, unknown>;
@@ -897,9 +880,6 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     return markNotificationRead(db, pathname.split('/')[3], user.id);
   }
 
-  // Duplicate Reviews
-  if (pathname === '/api/duplicate-reviews' && method === 'GET') return getDuplicateReviews(db);
-
   return errorResponse('Not Found', 404);
 }
 
@@ -931,7 +911,11 @@ export default {
       await generateDeadlineNotifications(env.DB);
 
       // 2. Automated background crawler across active sources
-      const sources = await env.DB.prepare('SELECT id FROM sources WHERE is_active = 1 LIMIT 5').all<{ id: string }>();
+      // Five per run, longest unchecked first, so every source gets its turn
+      const sources = await env.DB.prepare(
+        `SELECT id FROM sources WHERE is_active = 1
+         ORDER BY last_attempted_check IS NOT NULL, last_attempted_check LIMIT 5`
+      ).all<{ id: string }>();
       for (const s of (sources.results ?? [])) {
         try {
           await handleTriggerSync(env.DB, s.id);

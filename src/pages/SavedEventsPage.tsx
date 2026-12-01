@@ -5,13 +5,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Bookmark, CheckSquare, Clock, MapPin, ExternalLink, Trash2,
-  FileSpreadsheet, Download, Calendar, DollarSign, Edit3, Plus,
+  Bookmark, CheckSquare, MapPin, ExternalLink, Trash2,
+  FileSpreadsheet, Download,
 } from 'lucide-react';
 import { useSavedEvents, useUpdateSavedEvent, useDeleteSavedEvent } from '../hooks';
 import type { TrackingStatus } from '../types';
 import { TRACKING_LABELS, CATEGORY_LABELS } from '../types';
-import { formatDate, getCountdown, formatCurrency } from '../utils';
+import { formatDate } from '../utils';
 import { downloadCSV, downloadICS } from '../services/api';
 
 export function SavedEventsPage() {
@@ -102,7 +102,6 @@ export function SavedEventsPage() {
           {saved.map(item => {
             const event = item.event;
             if (!event) return null;
-            const cd = getCountdown(event.registration_deadline);
 
             let checklist: { text: string; done: boolean }[] = [];
             try {

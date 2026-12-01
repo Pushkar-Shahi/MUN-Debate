@@ -12,13 +12,6 @@ export function formatDate(date: string | null | undefined): string {
   } catch { return date; }
 }
 
-export function formatDateTime(date: string | null | undefined): string {
-  if (!date) return '—';
-  try {
-    return format(new Date(date), 'dd MMM yyyy, HH:mm');
-  } catch { return date; }
-}
-
 export function formatDateShort(date: string | null | undefined): string {
   if (!date) return '—';
   try {
@@ -115,15 +108,6 @@ export function getCalendarDays(year: number, month: number) {
 }
 
 // --- Misc ---
-export function truncate(text: string | null | undefined, len: number): string {
-  if (!text) return '';
-  return text.length > len ? text.substring(0, len) + '…' : text;
-}
-
-export function capitalizeFirst(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, ' ');
-}
-
 export function formatCurrency(amount: number | null | undefined, currency?: string | null): string {
   if (amount === null || amount === undefined) return '—';
   const curr = currency || 'INR';
@@ -132,14 +116,6 @@ export function formatCurrency(amount: number | null | undefined, currency?: str
   } catch {
     return `${curr} ${amount}`;
   }
-}
-
-export function debounce<T extends (...args: unknown[]) => void>(fn: T, ms: number): (...args: Parameters<T>) => void {
-  let timeout: ReturnType<typeof setTimeout>;
-  return (...args: Parameters<T>) => {
-    clearTimeout(timeout);
-    timeout = setTimeout(() => fn(...args), ms);
-  };
 }
 
 export { isToday, isPast, format, addDays };

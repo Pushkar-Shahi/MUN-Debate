@@ -5,15 +5,15 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
-  Globe, ExternalLink, Calendar, MapPin, DollarSign, Bookmark,
-  BookmarkCheck, ChevronLeft, ChevronRight, Filter, AlertCircle,
+  ExternalLink, Bookmark,
+  BookmarkCheck, ChevronLeft, ChevronRight, AlertCircle,
 } from 'lucide-react';
 import { useEvents, useSaveEvent, useDeleteSavedEvent } from '../hooks';
 import { EventCard, EventCardSkeleton } from '../components/events/EventCard';
 import { EventFiltersBar } from '../components/events/EventFiltersBar';
-import type { EventCategory, EventFilters, EventMode, RegistrationStatus, FeeStatus } from '../types';
+import type { EventCategory, EventFilters, EventMode } from '../types';
 import { CATEGORY_LABELS, STATUS_LABELS } from '../types';
-import { formatDate, getCountdown, getStatusBadgeClass, formatCurrency } from '../utils';
+import { getCountdown, getStatusBadgeClass } from '../utils';
 
 export function EventsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -21,7 +21,7 @@ export function EventsPage() {
   const saveEvent = useSaveEvent();
   const deleteSaved = useDeleteSavedEvent();
 
-  const [viewMode, setViewMode] = useState<'grid' | 'compact' | 'table'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'compact'>('grid');
 
   // Parse filters from URL
   const [filters, setFilters] = useState<EventFilters>(() => {
@@ -144,7 +144,7 @@ export function EventsPage() {
             <EventCard key={event.id} event={event} />
           ))}
         </div>
-      ) : viewMode === 'compact' ? (
+      ) : (
         /* Compact List View */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {events.map(event => {
@@ -220,76 +220,6 @@ export function EventsPage() {
               </div>
             );
           })}
-        </div>
-      ) : (
-        /* Table View */
-        <div style={{ overflowX: 'auto', background: 'var(--color-bg-secondary)', borderRadius: '12px', border: '1px solid var(--color-border-primary)' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--color-border-primary)', background: 'var(--color-bg-tertiary)' }}>
-                <th style={{ padding: '12px 16px' }}>Title & Host</th>
-                <th style={{ padding: '12px 16px' }}>Category</th>
-                <th style={{ padding: '12px 16px' }}>Mode & Venue</th>
-                <th style={{ padding: '12px 16px' }}>Fee</th>
-                <th style={{ padding: '12px 16px' }}>Deadline</th>
-                <th style={{ padding: '12px 16px' }}>Event Dates</th>
-                <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((event) => {
-                const cd = getCountdown(event.registration_deadline);
-                return (
-                  <tr
-                    key={event.id}
-                    onClick={() => navigate(`/events/${event.id}`)}
-                    style={{ borderBottom: '1px solid var(--color-border-primary)', cursor: 'pointer' }}
-                    className="table-row-hover"
-                  >
-                    <td style={{ padding: '12px 16px' }}>
-                      <div style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>{event.title}</div>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--color-text-secondary)' }}>{event.organizer}</div>
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span className="badge badge-category" style={{ fontSize: '0.7rem' }}>
-                        {CATEGORY_LABELS[event.primary_category] || event.primary_category}
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <div>{event.mode === 'online' ? '🌐 Online' : event.mode === 'hybrid' ? '🔄 Hybrid' : '📍 In-Person'}</div>
-                      <div style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)' }}>{event.city || '—'}</div>
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      {event.fee_status === 'free' ? 'Free' : event.fee_amount ? formatCurrency(event.fee_amount, event.fee_currency) : 'Paid'}
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <div style={{ fontWeight: 600 }}>{formatDate(event.registration_deadline)}</div>
-                      <div style={{ fontSize: '0.72rem', color: cd.urgency === 'urgent' ? 'var(--color-error)' : 'var(--color-text-tertiary)' }}>
-                        {cd.text}
-                      </div>
-                    </td>
-                    <td style={{ padding: '12px 16px' }}>
-                      {formatDate(event.event_start_at)}
-                    </td>
-                    <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                      {(event.registration_url || event.official_event_url) && (
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            window.open(event.registration_url || event.official_event_url!, '_blank', 'noopener,noreferrer');
-                          }}
-                          style={{ fontSize: '0.72rem', padding: '4px 10px' }}
-                        >
-                          Register
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
         </div>
       )}
 

@@ -5,11 +5,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock,
-  MapPin, ExternalLink, Download, Filter, Tag,
+  Calendar as CalendarIcon, ChevronLeft, ChevronRight, Download,
 } from 'lucide-react';
 import { useCalendarEvents } from '../hooks';
-import { getCalendarDays, formatDate, formatDateShort, format, isToday } from '../utils';
+import { getCalendarDays, format, isToday } from '../utils';
 import { CATEGORY_LABELS } from '../types';
 import { downloadICS } from '../services/api';
 import { resolveSafeCircuitUrl } from '../services/dataVerifier';
@@ -25,7 +24,7 @@ export function CalendarPage() {
   const startOfMonthStr = new Date(currentYear, currentMonth, 1).toISOString();
   const endOfMonthStr = new Date(currentYear, currentMonth + 1, 0, 23, 59, 59).toISOString();
 
-  const { data: events, isLoading } = useCalendarEvents(startOfMonthStr, endOfMonthStr);
+  const { data: events } = useCalendarEvents(startOfMonthStr, endOfMonthStr);
   const allEvents = events || [];
 
   const handlePrevMonth = () => {
@@ -154,8 +153,6 @@ export function CalendarPage() {
               const isSelected = format(item.date, 'yyyy-MM-dd') === format(selectedDate, 'yyyy-MM-dd');
               const isCurrentDay = isToday(item.date);
 
-              const hasDeadline = dEvents.some(e => e.registration_deadline && format(new Date(e.registration_deadline), 'yyyy-MM-dd') === format(item.date, 'yyyy-MM-dd'));
-              const hasEventDay = dEvents.some(e => e.event_start_at && format(new Date(e.event_start_at), 'yyyy-MM-dd') === format(item.date, 'yyyy-MM-dd'));
 
               return (
                 <div

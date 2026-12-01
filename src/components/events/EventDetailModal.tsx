@@ -6,9 +6,9 @@ import { useState } from 'react';
 import {
   X, MapPin, Calendar, Clock, ExternalLink, Bookmark, BookmarkCheck,
   Building, DollarSign, Users, Award, ShieldCheck, CheckSquare, Edit3,
-  Globe, Check, Trash2,
+  Check,
 } from 'lucide-react';
-import type { EventRecord, TrackingStatus } from '../../types';
+import type { TrackingStatus } from '../../types';
 import { CATEGORY_LABELS, STATUS_LABELS, TRACKING_LABELS } from '../../types';
 import { formatDate, getCountdown, getStatusBadgeClass, formatCurrency } from '../../utils';
 import { useSaveEvent, useUpdateSavedEvent, useDeleteSavedEvent, useEvent } from '../../hooks';
@@ -28,7 +28,6 @@ export function EventDetailModal({ eventId, onClose }: EventDetailModalProps) {
 
   const [notes, setNotes] = useState('');
   const [editingNotes, setEditingNotes] = useState(false);
-  const [customChecklist, setCustomChecklist] = useState<{ text: string; done: boolean }[]>([]);
   const [newChecklistText, setNewChecklistText] = useState('');
 
   if (!eventId) return null;

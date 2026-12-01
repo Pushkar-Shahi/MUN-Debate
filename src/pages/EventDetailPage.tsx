@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Calendar, MapPin, DollarSign, Clock, ExternalLink, Bookmark,
-  BookmarkCheck, Building, Users, Award, ShieldCheck, ChevronLeft,
+  BookmarkCheck, Building, Users, Award, ChevronLeft,
   Check, Edit3, CheckSquare, Download,
 } from 'lucide-react';
 import { useEvent, useSaveEvent, useUpdateSavedEvent, useDeleteSavedEvent } from '../hooks';

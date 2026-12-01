@@ -60,76 +60,61 @@ export function slugify(text: string): string {
     .substring(0, 180);
 }
 
+// Every pattern matches whole words: "mun" must not match "community", nor "ncr" "increase".
+// "\w*muns?" keeps conference names such as SIMUN or DUMUN.
+const CATEGORY_PATTERNS: [string, RegExp][] = [
+  ['mun', /\b(model united nations|model un|\w*muns?)\b/],
+  ['bp_debate', /\b(british parliamentary|bp)\b/],
+  ['ap_debate', /\b(asian parliamentary|ap)\b/],
+  ['moot_court', /\b(moot courts?|mock trials?|appellate moots?)\b/],
+  ['workshop', /\b(workshops?|masterclass(es)?|training|clinics?)\b/],
+  ['bootcamp', /\b(bootcamps?|crash courses?)\b/],
+  ['case_competition', /\b(case competitions?|case challenges?|consulting cases?)\b/],
+  ['youth_parliament', /\b(youth parliaments?|parliamentary sessions?)\b/],
+  ['hackathon_policy', /\b(hackathons?|policy challenges?|policy hacks?)\b/],
+  ['quiz_competition', /\b(quiz(zes)?|trivia)\b/],
+  ['public_speaking', /\b(public speaking|orators?|oratory|oratorical|speech competitions?)\b/],
+  ['extempore', /\b(extempore|impromptu)\b/],
+  ['parliamentary_debate', /\b(debat\w*|debsoc)\b/],
+];
+
+const OPPORTUNITY = /\b(debat\w*|model united nations|model un|\w*muns?|moot\w*|parliament\w*|workshops?|masterclass(es)?|bootcamps?|orators?|oratory|oratorical|public speaking|competitions?)\b/;
+
 // Heuristic Category Classifier
 export function classifyEventCategory(text: string): string {
   const lower = text.toLowerCase();
-  if (lower.includes('model united nations') || lower.includes(' mun ') || lower.includes('mun 20') || lower.includes('model un')) {
-    return 'mun';
-  }
-  if (lower.includes('british parliamentary') || lower.includes(' bp ') || lower.includes('bp debate')) {
-    return 'bp_debate';
-  }
-  if (lower.includes('asian parliamentary') || lower.includes(' ap ') || lower.includes('ap debate')) {
-    return 'ap_debate';
-  }
-  if (lower.includes('moot court') || lower.includes('mock trial') || lower.includes('appellate moot')) {
-    return 'moot_court';
-  }
-  if (lower.includes('workshop') || lower.includes('masterclass') || lower.includes('training') || lower.includes('clinic')) {
-    return 'workshop';
-  }
-  if (lower.includes('bootcamp') || lower.includes('crash course')) {
-    return 'bootcamp';
-  }
-  if (lower.includes('case competition') || lower.includes('case challenge') || lower.includes('consulting case')) {
-    return 'case_competition';
-  }
-  if (lower.includes('youth parliament') || lower.includes('parliamentary session')) {
-    return 'youth_parliament';
-  }
-  if (lower.includes('hackathon') || lower.includes('policy challenge') || lower.includes('policy hack')) {
-    return 'hackathon_policy';
-  }
-  if (lower.includes('quiz') || lower.includes('trivia')) {
-    return 'quiz_competition';
-  }
-  if (lower.includes('public speaking') || lower.includes('orator') || lower.includes('speech competition')) {
-    return 'public_speaking';
-  }
-  if (lower.includes('extempore') || lower.includes('impromptu')) {
-    return 'extempore';
-  }
-  if (lower.includes('debate') || lower.includes('debating') || lower.includes('debsoc')) {
-    return 'parliamentary_debate';
-  }
-  return 'other';
+  return CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(lower))?.[0] ?? 'other';
 }
 
 // Heuristic Mode Classifier
 export function classifyEventMode(text: string): 'online' | 'offline' | 'hybrid' | 'unknown' {
   const lower = text.toLowerCase();
-  if (lower.includes('hybrid')) return 'hybrid';
-  if (lower.includes('virtual') || lower.includes('online') || lower.includes('zoom') || lower.includes('webinar')) return 'online';
-  if (lower.includes('campus') || lower.includes('in-person') || lower.includes('offline') || lower.includes('auditorium') || lower.includes('hall')) return 'offline';
+  if (/\bhybrid\b/.test(lower)) return 'hybrid';
+  if (/\b(virtual|online|zoom|webinars?)\b/.test(lower)) return 'online';
+  if (/\b(campus|in-person|offline|auditorium|hall)\b/.test(lower)) return 'offline';
   return 'unknown';
 }
+
+const PLACES: [RegExp, string, string][] = [
+  [/\b(delhi|ncr)\b/, 'Delhi', 'India'],
+  [/\b(mumbai|bombay)\b/, 'Mumbai', 'India'],
+  [/\b(bangalore|bengaluru)\b/, 'Bangalore', 'India'],
+  [/\b(chennai|madras)\b/, 'Chennai', 'India'],
+  [/\bhyderabad\b/, 'Hyderabad', 'India'],
+  [/\b(kolkata|calcutta)\b/, 'Kolkata', 'India'],
+  [/\bpune\b/, 'Pune', 'India'],
+  [/\bjaipur\b/, 'Jaipur', 'India'],
+  [/\boxford\b/, 'Oxford', 'United Kingdom'],
+  [/\bcambridge\b/, 'Cambridge', 'United Kingdom'],
+  [/\b(boston|harvard)\b/, 'Boston', 'United States'],
+  [/\b(virtual|online)\b/, 'Online', 'International'],
+];
 
 // Heuristic City / Region Extractor
 export function extractLocation(text: string): { city: string | null; country: string | null } {
   const lower = text.toLowerCase();
-  if (lower.includes('delhi') || lower.includes('ncr') || lower.includes('new delhi')) return { city: 'Delhi', country: 'India' };
-  if (lower.includes('mumbai') || lower.includes('bombay')) return { city: 'Mumbai', country: 'India' };
-  if (lower.includes('bangalore') || lower.includes('bengaluru')) return { city: 'Bangalore', country: 'India' };
-  if (lower.includes('chennai') || lower.includes('madras')) return { city: 'Chennai', country: 'India' };
-  if (lower.includes('hyderabad')) return { city: 'Hyderabad', country: 'India' };
-  if (lower.includes('kolkata') || lower.includes('calcutta')) return { city: 'Kolkata', country: 'India' };
-  if (lower.includes('pune')) return { city: 'Pune', country: 'India' };
-  if (lower.includes('jaipur')) return { city: 'Jaipur', country: 'India' };
-  if (lower.includes('oxford')) return { city: 'Oxford', country: 'United Kingdom' };
-  if (lower.includes('cambridge')) return { city: 'Cambridge', country: 'United Kingdom' };
-  if (lower.includes('boston') || lower.includes('harvard')) return { city: 'Boston', country: 'United States' };
-  if (lower.includes('virtual') || lower.includes('online')) return { city: 'Online', country: 'International' };
-  return { city: null, country: null };
+  const place = PLACES.find(([pattern]) => pattern.test(lower));
+  return place ? { city: place[1], country: place[2] } : { city: null, country: null };
 }
 
 // Clean HTML / CDATA entities
@@ -172,7 +157,7 @@ async function fetchText(url: string, headers?: Record<string, string>): Promise
 // ------------------------------------------------------------
 export async function crawlRssFeed(feedUrl: string): Promise<CrawledEvent[]> {
   const events: CrawledEvent[] = [];
-  const isBrowser = typeof window !== 'undefined';
+  const isBrowser = 'window' in globalThis;
   const headers: Record<string, string> = {
     'Accept': 'application/xml, text/xml, */*',
   };
@@ -207,19 +192,7 @@ export async function crawlRssFeed(feedUrl: string): Promise<CrawledEvent[]> {
 
     // Filter out non-event posts (like generic job postings or interview tips)
     const combined = `${rawTitle} ${rawDesc}`.toLowerCase();
-    const isOpportunity =
-      combined.includes('debate') ||
-      combined.includes('mun') ||
-      combined.includes('moot') ||
-      combined.includes('parliament') ||
-      combined.includes('workshop') ||
-      combined.includes('masterclass') ||
-      combined.includes('bootcamp') ||
-      combined.includes('orator') ||
-      combined.includes('public speaking') ||
-      combined.includes('competition');
-
-    if (!isOpportunity) continue;
+    if (!OPPORTUNITY.test(combined)) continue;
 
     const category = classifyEventCategory(combined);
     const mode = classifyEventMode(combined);

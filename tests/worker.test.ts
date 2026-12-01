@@ -306,6 +306,21 @@ test('deadline alerts reach only the account that saved the event', async () => 
   assert.equal((await call('GET', '/api/notifications', { cookie: alice })).json.unreadCount, mine.unreadCount);
 });
 
+test('the timed job works through every active source, longest unchecked first', async () => {
+  const { db, env } = createApp();
+  const total = db.sqlite.prepare('SELECT COUNT(*) AS n FROM sources WHERE is_active = 1').get()!.n as number;
+  const checked = () =>
+    db.sqlite.prepare('SELECT COUNT(*) AS n FROM sources WHERE last_attempted_check IS NOT NULL').get()!.n;
+  const run = () => withFetch(async () => new Response('<rss></rss>'), () => worker.scheduled({ cron: 'test' } as any, env));
+
+  await run();
+  assert.equal(checked(), 5);
+  await run();
+  assert.equal(checked(), 10);
+  for (let i = 0; i < Math.ceil(total / 5); i++) await run();
+  assert.equal(checked(), total);
+});
+
 test('a failed news feed creates no events and is recorded as failed', async () => {
   const { db, call, signUp } = createApp();
   const admin = await signUp('admin@example.test', { admin: true });

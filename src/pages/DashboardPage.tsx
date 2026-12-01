@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   Calendar, Clock, Bookmark, Globe, ArrowRight, Sparkles,
-  Trophy, CheckCircle, AlertTriangle, ShieldCheck, Plus, Filter,
+  Trophy, CheckCircle, AlertTriangle,
 } from 'lucide-react';
 import { useDashboardStats, useEvents, useClosingSoon } from '../hooks';
 import { EventCard, EventCardSkeleton } from '../components/events/EventCard';
@@ -22,7 +22,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const context = useOutletContext<OutletContextType>();
   const { data: stats, isLoading: statsLoading } = useDashboardStats();
-  const { data: closingData, isLoading: closingLoading } = useClosingSoon(7);
+  const { data: closingData } = useClosingSoon(7);
 
   const [selectedCategory, setSelectedCategory] = useState<EventCategory | 'all'>('all');
   const { data: eventsData, isLoading: eventsLoading } = useEvents({
