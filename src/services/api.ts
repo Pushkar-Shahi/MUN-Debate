@@ -1,16 +1,11 @@
 // ============================================================
-// API Service — Frontend Client with Seamless Hybrid Storage
+// API Service — talks to the server, or to browser storage in demo mode
 // ============================================================
 
 import type {
-  EventRecord, EventFilters, Source, SavedEvent, SyncRun,
-  UserPreferences, Notification, DashboardStats, PaginatedResponse,
-  DuplicateReview,
+  EventRecord, EventFilters, Source, SavedEvent,
+  UserPreferences, Notification, PaginatedResponse,
 } from '../types';
-import {
-  INITIAL_EVENTS, INITIAL_SOURCES, INITIAL_SAVED_EVENTS,
-  INITIAL_NOTIFICATIONS, INITIAL_PREFERENCES,
-} from './mockData';
 import { executeSourceCrawl } from '../../worker/crawler';
 import { CURRENT_USER_ID_KEY, DEMO_MODE, SESSION_EXPIRED_EVENT } from './config';
 import {
@@ -33,9 +28,8 @@ function getUserId(): string {
 function getStorageKeys() {
   const uid = getUserId();
   return {
-    EVENTS: 'mun_debate_events_v4', // global — shared across users (v4 clean verified URLs)
-    SOURCES: 'mun_debate_sources_v3', // global
-    SYNC_RUNS: 'mun_debate_sync_runs_v3', // global
+    EVENTS: 'mun_debate_events_v5', // global (v5 drops dates rewritten by earlier versions)
+    SOURCES: 'mun_debate_sources_v4', // global
     SAVED: `mun_debate_saved_v1_${uid}`, // per-user
     NOTIFICATIONS: `mun_debate_notifications_v1_${uid}`, // per-user
     PREFS: `mun_debate_prefs_v1_${uid}`, // per-user
@@ -59,143 +53,42 @@ function setStorage<T>(key: string, val: T): void {
   }
 }
 
-// Initialize mock store if not present
-function initStore(): {
+// Sample data fills the demo store once. After that the stored copy is the truth,
+// so removals and changes last. It is loaded on demand: normal builds never download it.
+async function initStore(): Promise<{
   events: EventRecord[];
   sources: Source[];
   saved: SavedEvent[];
   notifications: Notification[];
   prefs: UserPreferences;
-  syncRuns: SyncRun[];
-} {
+}> {
+  const {
+    INITIAL_EVENTS, INITIAL_SOURCES, INITIAL_SAVED_EVENTS, INITIAL_NOTIFICATIONS, INITIAL_PREFERENCES,
+  } = await import('./mockData');
   const keys = getStorageKeys();
-  let events = getStorage<EventRecord[]>(keys.EVENTS, INITIAL_EVENTS);
 
-  // Synchronize with INITIAL_EVENTS so updated dates, titles, and verified source links take immediate effect
-  const initialMap = new Map(INITIAL_EVENTS.map(e => [e.id, e]));
-  events = events.map(e => {
-    const fresh = initialMap.get(e.id);
-    if (fresh) {
-      return { ...fresh };
-    }
-    return e;
-  });
-
-  const existingIds = new Set(events.map(e => e.id));
-  const newEvents = INITIAL_EVENTS.filter(e => !existingIds.has(e.id));
-  if (newEvents.length > 0) {
-    events = [...events, ...newEvents];
-  }
-
-  // Remove any stale dummy entries with Google News redirects or internships
-  events = events.filter(e => {
-    const isGoogleRedirect = (e.official_event_url || '').includes('news.google.com') || (e.registration_url || '').includes('news.google.com');
-    const isInternship = e.id.includes('tuve3kz') || e.title.toLowerCase().includes('internship');
-    // Earlier versions generated events, and gave crawled ones guessed dates
-    const isGenerated = e.id.startsWith('ev_sync_')
-      || (e.id.startsWith('ev_crawled_') && !initialMap.has(e.id) && !!e.event_start_at);
-    return !isGoogleRedirect && !isInternship && !isGenerated;
-  });
-
-  // Apply lifecycle status from the stored dates, then verification scoring
-  events = events.map(e => {
-    const current = applyLifecycleStatus(sanitizeEventUrls(e), new Date());
-    const vRes = verifyEvent(current, new Date());
-    return { ...current, data_confidence: vRes.confidence, needs_review: !vRes.isValid };
-  });
-
+  // Remove stale entries with Google News redirects or internships
+  const events = getStorage<EventRecord[]>(keys.EVENTS, INITIAL_EVENTS)
+    .filter(e => {
+      const isGoogleRedirect = (e.official_event_url || '').includes('news.google.com') || (e.registration_url || '').includes('news.google.com');
+      const isInternship = e.id.includes('tuve3kz') || e.title.toLowerCase().includes('internship');
+      return !isGoogleRedirect && !isInternship;
+    })
+    // Apply lifecycle status from the stored dates, then verification scoring
+    .map(e => {
+      const current = applyLifecycleStatus(sanitizeEventUrls(e), new Date());
+      const vRes = verifyEvent(current, new Date());
+      return { ...current, data_confidence: vRes.confidence, needs_review: !vRes.isValid };
+    });
   setStorage(keys.EVENTS, events);
 
-  let sources = getStorage<Source[]>(keys.SOURCES, INITIAL_SOURCES);
-  const initialSourcesMap = new Map(INITIAL_SOURCES.map(s => [s.id, s]));
-  sources = sources.map(s => {
-    const fresh = initialSourcesMap.get(s.id);
-    return fresh ? { ...fresh } : s;
-  });
-  const existingSourceIds = new Set(sources.map(s => s.id));
-  const newSources = INITIAL_SOURCES.filter(s => !existingSourceIds.has(s.id));
-  if (newSources.length > 0) {
-    sources = [...sources, ...newSources];
-  }
-  setStorage(keys.SOURCES, sources);
-
-  let saved = getStorage<SavedEvent[]>(keys.SAVED, INITIAL_SAVED_EVENTS);
-  const existingSavedIds = new Set(saved.map(s => s.id));
-  const newSaved = INITIAL_SAVED_EVENTS.filter(s => !existingSavedIds.has(s.id));
-  if (newSaved.length > 0) {
-    saved = [...saved, ...newSaved];
-    setStorage(keys.SAVED, saved);
-  }
-
-  let notifications = getStorage<Notification[]>(keys.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
-  const existingNotifIds = new Set(notifications.map(n => n.id));
-  const newNotifs = INITIAL_NOTIFICATIONS.filter(n => !existingNotifIds.has(n.id));
-  if (newNotifs.length > 0) {
-    notifications = [...notifications, ...newNotifs];
-    setStorage(keys.NOTIFICATIONS, notifications);
-  }
-
-  const prefs = getStorage<UserPreferences>(keys.PREFS, INITIAL_PREFERENCES);
-  const syncRuns = getStorage<SyncRun[]>(keys.SYNC_RUNS, [
-    {
-      id: 'sync_1',
-      source_id: 'src_mymun',
-      started_at: '2026-10-11T06:28:00Z',
-      ended_at: '2026-10-11T06:30:00Z',
-      status: 'success',
-      events_discovered: 142,
-      events_created: 12,
-      events_updated: 28,
-      events_skipped: 102,
-      events_need_review: 0,
-      errors: null,
-      retry_info: null,
-    },
-    {
-      id: 'sync_2',
-      source_id: 'src_unstop',
-      started_at: '2026-10-11T04:12:00Z',
-      ended_at: '2026-10-11T04:15:00Z',
-      status: 'success',
-      events_discovered: 215,
-      events_created: 18,
-      events_updated: 47,
-      events_skipped: 150,
-      events_need_review: 0,
-      errors: null,
-      retry_info: null,
-    },
-    {
-      id: 'sync_3',
-      source_id: 'src_isds_workshops',
-      started_at: '2026-10-18T09:55:00Z',
-      ended_at: '2026-10-18T10:00:00Z',
-      status: 'success',
-      events_discovered: 24,
-      events_created: 8,
-      events_updated: 5,
-      events_skipped: 11,
-      events_need_review: 0,
-      errors: null,
-      retry_info: null,
-    },
-    {
-      id: 'sync_4',
-      source_id: 'src_mun_academy',
-      started_at: '2026-10-19T07:54:00Z',
-      ended_at: '2026-10-19T08:00:00Z',
-      status: 'success',
-      events_discovered: 31,
-      events_created: 6,
-      events_updated: 7,
-      events_skipped: 18,
-      events_need_review: 0,
-      errors: null,
-      retry_info: null,
-    },
-  ]);
-
-  return { events, sources, saved, notifications, prefs, syncRuns };
+  return {
+    events,
+    sources: getStorage<Source[]>(keys.SOURCES, INITIAL_SOURCES),
+    saved: getStorage<SavedEvent[]>(keys.SAVED, INITIAL_SAVED_EVENTS),
+    notifications: getStorage<Notification[]>(keys.NOTIFICATIONS, INITIAL_NOTIFICATIONS),
+    prefs: getStorage<UserPreferences>(keys.PREFS, INITIAL_PREFERENCES),
+  };
 }
 
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -209,34 +102,6 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     throw new Error(body?.error || `The server did not answer properly (status ${res.status}).`);
   }
   return body as T;
-}
-
-// --- Dashboard ---
-export async function fetchDashboardStats(): Promise<{ success: boolean; data: DashboardStats }> {
-  if (!DEMO_MODE) return request('/dashboard');
-
-  const store = initStore();
-  const now = new Date().toISOString();
-  const weekFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-  const upcomingEvents = store.events.filter(e => (!e.event_start_at || e.event_start_at > now) && e.registration_status !== 'cancelled').length;
-  const registrationOpen = store.events.filter(e => e.registration_status === 'open').length;
-  const closingSoon = store.events.filter(e => e.registration_deadline && e.registration_deadline > now && e.registration_deadline <= weekFromNow && e.registration_status !== 'closed').length;
-  const onlineEvents = store.events.filter(e => e.mode === 'online').length;
-  const savedEvents = store.saved.length;
-  const registeredEvents = store.saved.filter(s => s.status === 'registered').length;
-
-  return {
-    success: true,
-    data: {
-      upcomingEvents,
-      registrationOpen,
-      closingSoon,
-      onlineEvents,
-      savedEvents,
-      registeredEvents,
-    },
-  };
 }
 
 // --- Events ---
@@ -259,7 +124,7 @@ export async function fetchEvents(filters: EventFilters = {}): Promise<Paginated
     return request(`/events?${sp.toString()}`);
   }
 
-  const store = initStore();
+  const store = await initStore();
   let list = [...store.events];
 
   // Recalculate dynamic lifecycle status relative to real clock and shield URLs
@@ -387,7 +252,7 @@ export async function fetchEvents(filters: EventFilters = {}): Promise<Paginated
 export async function fetchEvent(id: string): Promise<{ success: boolean; data: EventRecord & { sources: unknown[]; savedDetails: SavedEvent | null } }> {
   if (!DEMO_MODE) return request(`/events/${id}`);
 
-  const store = initStore();
+  const store = await initStore();
   const rawEvent = store.events.find(e => e.id === id);
   if (!rawEvent) throw new Error('Event not found');
   const event = sanitizeEventUrls(applyLifecycleStatus(rawEvent, new Date()));
@@ -412,7 +277,7 @@ export async function fetchEvent(id: string): Promise<{ success: boolean; data: 
 export async function createEvent(event: Partial<EventRecord>): Promise<{ success: boolean; data: { id: string; slug: string } }> {
   if (!DEMO_MODE) return request('/events', { method: 'POST', body: JSON.stringify(event) });
 
-  const store = initStore();
+  const store = await initStore();
   const id = `ev_${Date.now()}`;
   const slug = (event.title || 'event').toLowerCase().replace(/[^\w\s-]/g, '').replace(/[\s_]+/g, '-');
   const newRecord: EventRecord = {
@@ -463,38 +328,10 @@ export async function createEvent(event: Partial<EventRecord>): Promise<{ succes
   return { success: true, data: { id, slug } };
 }
 
-export async function updateEvent(id: string, data: Partial<EventRecord>): Promise<{ success: boolean }> {
-  if (!DEMO_MODE) return request(`/events/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
-
-  const store = initStore();
-  const idx = store.events.findIndex(e => e.id === id);
-  if (idx !== -1) {
-    store.events[idx] = { ...store.events[idx], ...data, updated_at: new Date().toISOString() };
-    setStorage(getStorageKeys().EVENTS, store.events);
-  }
-  return { success: true };
-}
-
-export async function fetchClosingSoon(days = 7): Promise<{ success: boolean; data: EventRecord[] }> {
-  if (!DEMO_MODE) return request(`/events/closing-soon?days=${days}`);
-
-  const store = initStore();
-  const now = Date.now();
-  const cutoff = now + days * 24 * 60 * 60 * 1000;
-  const closing = store.events
-    .filter(e => {
-      if (!e.registration_deadline) return false;
-      const d = new Date(e.registration_deadline).getTime();
-      return d > now && d <= cutoff && e.registration_status !== 'closed' && e.registration_status !== 'cancelled';
-    })
-    .sort((a, b) => new Date(a.registration_deadline!).getTime() - new Date(b.registration_deadline!).getTime());
-  return { success: true, data: closing };
-}
-
 export async function fetchCalendarEvents(start: string, end: string): Promise<{ success: boolean; data: EventRecord[] }> {
   if (!DEMO_MODE) return request(`/events/calendar?start=${start}&end=${end}`);
 
-  const store = initStore();
+  const store = await initStore();
   const startTime = new Date(start).getTime();
   const endTime = new Date(end).getTime();
 
@@ -521,7 +358,7 @@ export async function fetchSavedEvents(status?: string, sortBy?: string): Promis
     return request(`/me/saved-events?${sp.toString()}`);
   }
 
-  const store = initStore();
+  const store = await initStore();
   const eventMap = new Map(store.events.map(e => [e.id, e]));
   let saved = store.saved.map(s => ({
     ...s,
@@ -542,7 +379,7 @@ export async function saveEvent(eventId: string, status = 'interested', notes?: 
     });
   }
 
-  const store = initStore();
+  const store = await initStore();
   const existing = store.saved.find(s => s.event_id === eventId);
   if (existing) {
     existing.status = status as SavedEvent['status'];
@@ -581,7 +418,7 @@ export async function saveEvent(eventId: string, status = 'interested', notes?: 
 export async function updateSavedEvent(id: string, data: Partial<SavedEvent>): Promise<{ success: boolean }> {
   if (!DEMO_MODE) return request(`/me/saved-events/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
 
-  const store = initStore();
+  const store = await initStore();
   const idx = store.saved.findIndex(s => s.id === id);
   if (idx !== -1) {
     store.saved[idx] = { ...store.saved[idx], ...data, updated_at: new Date().toISOString() };
@@ -593,7 +430,7 @@ export async function updateSavedEvent(id: string, data: Partial<SavedEvent>): P
 export async function deleteSavedEvent(id: string): Promise<{ success: boolean }> {
   if (!DEMO_MODE) return request(`/me/saved-events/${id}`, { method: 'DELETE' });
 
-  const store = initStore();
+  const store = await initStore();
   store.saved = store.saved.filter(s => s.id !== id && s.event_id !== id);
   setStorage(getStorageKeys().SAVED, store.saved);
   return { success: true };
@@ -603,24 +440,14 @@ export async function deleteSavedEvent(id: string): Promise<{ success: boolean }
 export async function fetchSources(): Promise<{ success: boolean; data: Source[] }> {
   if (!DEMO_MODE) return request('/sources');
 
-  const store = initStore();
+  const store = await initStore();
   return { success: true, data: store.sources };
-}
-
-export async function fetchSource(id: string): Promise<{ success: boolean; data: Source & { recent_syncs: SyncRun[] } }> {
-  if (!DEMO_MODE) return request(`/sources/${id}`);
-
-  const store = initStore();
-  const source = store.sources.find(s => s.id === id);
-  if (!source) throw new Error('Source not found');
-  const recent_syncs = store.syncRuns.filter(r => r.source_id === id);
-  return { success: true, data: { ...source, recent_syncs } };
 }
 
 export async function createSource(source: Partial<Source>): Promise<{ success: boolean; data: { id: string } }> {
   if (!DEMO_MODE) return request('/sources', { method: 'POST', body: JSON.stringify(source) });
 
-  const store = initStore();
+  const store = await initStore();
   const id = `src_${Date.now()}`;
   const newSource: Source = {
     id,
@@ -648,7 +475,7 @@ export async function createSource(source: Partial<Source>): Promise<{ success: 
 export async function updateSource(id: string, data: Partial<Source>): Promise<{ success: boolean }> {
   if (!DEMO_MODE) return request(`/sources/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
 
-  const store = initStore();
+  const store = await initStore();
   const idx = store.sources.findIndex(s => s.id === id);
   if (idx !== -1) {
     store.sources[idx] = { ...store.sources[idx], ...data, updated_at: new Date().toISOString() };
@@ -660,7 +487,7 @@ export async function updateSource(id: string, data: Partial<Source>): Promise<{
 export async function triggerSourceSync(id: string): Promise<{ success: boolean; message: string }> {
   if (!DEMO_MODE) return request(`/sources/${id}/sync`, { method: 'POST' });
 
-  const store = initStore();
+  const store = await initStore();
   const source = store.sources.find(s => s.id === id);
   if (!source) throw new Error('Source not found');
 
@@ -707,25 +534,9 @@ export async function triggerSourceSync(id: string): Promise<{ success: boolean;
   source.events_discovered = (source.events_discovered || 0) + createdCount;
   source.events_updated = (source.events_updated || 0) + updatedCount;
 
-  store.syncRuns.unshift({
-    id: `run_${Date.now()}`,
-    source_id: id,
-    started_at: now,
-    ended_at: new Date().toISOString(),
-    status: failed ? 'failed' : 'success',
-    events_discovered: crawl.events.length,
-    events_created: createdCount,
-    events_updated: updatedCount,
-    events_skipped: 0,
-    events_need_review: createdCount,
-    errors: source.last_error,
-    retry_info: null,
-  });
-
   setStorage(getStorageKeys().SOURCES, store.sources);
   setStorage(getStorageKeys().EVENTS, store.events);
   setStorage(getStorageKeys().NOTIFICATIONS, store.notifications);
-  setStorage(getStorageKeys().SYNC_RUNS, store.syncRuns);
 
   if (failed) throw new Error(source.last_error!);
   return {
@@ -734,28 +545,18 @@ export async function triggerSourceSync(id: string): Promise<{ success: boolean;
   };
 }
 
-// --- Sync Runs ---
-export async function fetchSyncRuns(sourceId?: string): Promise<{ success: boolean; data: SyncRun[] }> {
-  if (!DEMO_MODE) return request(`/sync-runs${sourceId ? `?source_id=${sourceId}` : ''}`);
-
-  const store = initStore();
-  let runs = store.syncRuns;
-  if (sourceId) runs = runs.filter(r => r.source_id === sourceId);
-  return { success: true, data: runs };
-}
-
 // --- Preferences ---
 export async function fetchPreferences(): Promise<{ success: boolean; data: UserPreferences }> {
   if (!DEMO_MODE) return request('/me/preferences');
 
-  const store = initStore();
+  const store = await initStore();
   return { success: true, data: store.prefs };
 }
 
 export async function updatePreferences(prefs: Partial<UserPreferences>): Promise<{ success: boolean }> {
   if (!DEMO_MODE) return request('/me/preferences', { method: 'PUT', body: JSON.stringify(prefs) });
 
-  const store = initStore();
+  const store = await initStore();
   store.prefs = { ...store.prefs, ...prefs, updated_at: new Date().toISOString() };
   setStorage(getStorageKeys().PREFS, store.prefs);
   return { success: true };
@@ -765,7 +566,7 @@ export async function updatePreferences(prefs: Partial<UserPreferences>): Promis
 export async function fetchNotifications(unread = false): Promise<{ success: boolean; data: Notification[]; unreadCount: number }> {
   if (!DEMO_MODE) return request(`/notifications?unread=${unread}`);
 
-  const store = initStore();
+  const store = await initStore();
   const eventMap = new Map(store.events.map(e => [e.id, e]));
   let notifs = store.notifications.map(n => ({
     ...n,
@@ -781,7 +582,7 @@ export async function fetchNotifications(unread = false): Promise<{ success: boo
 export async function markNotificationRead(id: string): Promise<{ success: boolean }> {
   if (!DEMO_MODE) return request(`/notifications/${id}/read`, { method: 'POST' });
 
-  const store = initStore();
+  const store = await initStore();
   if (id === 'all') {
     store.notifications = store.notifications.map(n => ({ ...n, is_read: true }));
   } else {
@@ -899,12 +700,6 @@ export async function downloadCSV(type: 'saved' | 'events'): Promise<void> {
     'text/csv;charset=utf-8;',
     [headers.join(','), ...rows].join('\n'),
   );
-}
-
-// --- Duplicate Reviews ---
-export async function fetchDuplicateReviews(): Promise<{ success: boolean; data: DuplicateReview[] }> {
-  if (!DEMO_MODE) return request('/duplicate-reviews');
-  return { success: true, data: [] };
 }
 
 // --- Data Verification & Provenance System ---

@@ -12,7 +12,7 @@ import type { EventCategory, EventMode, EligibilityCategory } from '../types';
 import { CATEGORY_LABELS, LOCATION_PRESETS } from '../types';
 
 export function SettingsPage() {
-  const { data: prefs, isLoading } = usePreferences();
+  const { data: prefs } = usePreferences();
   const updatePrefs = useUpdatePreferences();
   const { theme, setTheme } = useTheme();
 

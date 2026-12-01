@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import {
   Database, RefreshCw, ExternalLink, ShieldCheck, AlertTriangle,
-  Clock, CheckCircle, Plus, Activity, X, Shield, Sparkles, CheckCheck,
+  CheckCircle, Plus, X,
 } from 'lucide-react';
 import { useSources, useCreateSource, useTriggerSync, useVerificationSummary, useRunVerificationAudit } from '../hooks';
-import type { Source, SourceCategory, IntegrationMode } from '../types';
-import { formatDate, formatRelative, getHealthDotClass } from '../utils';
+import type { SourceCategory, IntegrationMode } from '../types';
+import { formatRelative, getHealthDotClass } from '../utils';
 import { useAuth } from '../context/AuthContext';
 
 export function SourcesPage() {
@@ -72,28 +72,20 @@ export function SourcesPage() {
   };
 
   const handleSyncAll = async () => {
-    if (isSyncingAll || sourceList.length === 0) return;
+    const active = sourceList.filter(s => s.is_active);
+    if (isSyncingAll || active.length === 0) return;
     setIsSyncingAll(true);
-    try {
-      for (const src of sourceList.slice(0, 4)) {
-        setSyncingId(src.id);
-        await triggerSync.mutateAsync(src.id);
-      }
-      setSyncFeedback({
-        type: 'success',
-        message: `Sync complete across active discovery circuits! Updated timestamps and refreshed listings.`,
-      });
-      setTimeout(() => setSyncFeedback(null), 5000);
-    } catch (err: any) {
-      setSyncFeedback({
-        type: 'error',
-        message: `Batch sync error: ${err?.message || 'Failed to finish full cycle'}`,
-      });
-      setTimeout(() => setSyncFeedback(null), 5000);
-    } finally {
-      setSyncingId(null);
-      setIsSyncingAll(false);
+    const failed: string[] = [];
+    for (const src of active) {
+      setSyncingId(src.id);
+      await triggerSync.mutateAsync(src.id).catch(() => failed.push(src.name));
     }
+    setSyncingId(null);
+    setIsSyncingAll(false);
+    setSyncFeedback(failed.length > 0
+      ? { type: 'error', message: `Synced ${active.length - failed.length} of ${active.length} sources. Failed: ${failed.join(', ')}.` }
+      : { type: 'success', message: `Synced all ${active.length} sources.` });
+    setTimeout(() => setSyncFeedback(null), 8000);
   };
 
   const handleAddSource = (e: React.FormEvent) => {

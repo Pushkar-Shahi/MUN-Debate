@@ -3,7 +3,7 @@
 // ============================================================
 
 import { useState } from 'react';
-import { X, Plus, Calendar, MapPin, DollarSign, Users, Link as LinkIcon, Building } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { EventCategory, EventMode, FeeStatus, ParticipationType } from '../../types';
 import { CATEGORY_LABELS } from '../../types';
 import { useCreateEvent } from '../../hooks';

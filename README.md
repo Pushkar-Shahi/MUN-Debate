@@ -8,39 +8,27 @@ A personal centralized discovery, tracking, and management platform for Model Un
 
 MUN & Debate Central eliminates the friction of manually visiting dozens of circuit websites, college portals, and social media flyers to discover upcoming opportunities, check eligibility, track registration deadlines, and register teams.
 
-### 1. **Discovery & Exploration Engine**
-- **Unified Directory**: Aggregates Model UN, British Parliamentary (BP), Asian Parliamentary (AP), World Schools (WSDC), Workshops & Masterclasses, Moot Courts, Case Competitions, Youth Parliament, and Public Speaking championships.
-- **Deep Multi-Axis Filtering**:
-  - **Category**: MUN, Parliamentary Debate, BP, AP, Workshops & Masterclasses, Bootcamps, Case Competitions, Moot Courts, Quizzes, Policy Hackathons, Youth Parliament, Legal Debate, Public Speaking, Extempore, etc.
-  - **Participation Mode**: In-Person (Offline), Virtual (Online), or Hybrid.
-  - **Geographic Circuits**: Delhi NCR, Mumbai, Bangalore, Jaipur, International, or Online.
-  - **Registration Status & Fee**: Free / Paid / Scholarship available, Open, Closing Soon.
-  - **Closing Window Filter**: Filter events closing within 24 hours, 3 days, 7 days, or 14 days.
-- **Three Flexible View Modes**:
-  - **Grid View**: Rich cards with countdown badges, host information, fee status, and direct action buttons.
-  - **Compact List View**: Sleek rows optimized for scanning large circuits rapidly.
-  - **Table View**: Tabular data layout with column sorting and quick external links.
+### 1. **Home (`/`)**
+- The next registration deadline, with a countdown. Your own saved events that you have not applied to come first.
+- Upcoming deadlines, how many events sit in each application stage, and a small month calendar.
 
-### 2. **High-Urgency Deadline Radar (`/closing-soon`)**
-- Live countdown gauges with urgency styling:
-  - 🔴 **Urgent (< 24 Hours / < 3 Days)**
-  - 🟡 **Closing Soon (< 7 Days)**
-  - 🔵 **Standard Window (< 14 Days)**
-- Direct one-click access to official registration forms and portals.
+### 2. **Explore (`/events`)**
+- Search, quick category chips (Model UN, Debate, Moot court, Workshops), and filters for status, mode, city, closing window and free entry. Filters are kept in the address, so a view can be bookmarked or shared.
+- CSV and calendar export of the event list.
+- An event page shows the deadline and the facts the source stated. Anything it did not state reads **Not stated**.
 
-### 3. **Interactive Calendar & iCal Export (`/calendar`)**
-- Month schedule grid highlighting registration deadlines vs. conference days.
-- Selected date agenda sidebar showing all events due or occurring on that day.
-- **iCalendar (.ics) Export**: One-click export to Google Calendar, Apple Calendar, or Microsoft Outlook.
+### 3. **Deadlines (`/deadlines`)**
+- **List**: grouped into this week, later this month, later, and date not announced.
+- **Month**: registration cutoffs and event days, with the selected day listed underneath.
+- **iCalendar (.ics) export** for Google Calendar, Apple Calendar or Outlook.
 
-### 4. **Personal Application Tracker (`/saved` & `/applications`)**
-- **Five Pipeline Stages**: Shortlisted → Planning to Apply → Applied / Submitted → Seat Confirmed → Active Preparation.
-- **Interactive Kanban Board**: Move events between application stages.
-- **Delegate Notes & Checklists**: Track custom preparation tasks (position paper drafts, resolution clauses, team contact details).
-- **Portfolio & Trophy Cabinet (`/completed`)**: Record awards won (Best Delegate, High Commendation, Speaker Citations) and past participation history.
+### 4. **My events (`/my-events`)**
+- **Five stages**: Saved → Planning → Applied → Confirmed → Done. Wider screens show them side by side; phones show one at a time.
+- **Notes & checklists** on each saved event's page, plus an *I won an award* mark once it is done. There is no field yet for typing award details.
+- CSV and calendar export of your saved events.
 
 ### 5. **Data Sources & Crawler Health (`/sources`)**
-- Directory of 10+ discovery sources: MyMUN, MUN.Events, Delhi MUN Circuit, Behes, Unstop, ISDS, Lawctopus, LawLit, and more.
+- Directory of 10+ discovery sources: MyMUN, MUN.Events, Delhi MUN Circuit, Behes, Unstop, ISDS, Lawctopus, LawLit, and more. The collector reads Lawctopus's RSS feed and Google News searches; it does not read the other sites directly.
 - Health status monitors (Healthy, Delayed, Manual Only) and events discovered metrics.
 - **On-Demand Sync** (administrators): Sync an individual source. A feed that cannot be read is recorded as failed.
 - **Custom Source Registry** (administrators): Register new circuit sources, RSS feeds, or manual entry links.
@@ -59,13 +47,14 @@ MUN & Debate Central eliminates the friction of manually visiting dozens of circ
 
 ### 8. **Dual Theme Engine (Dark & Light Modes)**
 - **Curated High-Contrast Palettes**: True dark mode (`#0f0f12`) and sleek modern light mode (`#f8fafc`) with zero visual contrast hiccups.
-- **Instant Toggle**: Sun ☀️ / Moon 🌙 button in TopBar, plus interactive theme selector cards in Settings.
+- **Instant Toggle**: Sun ☀️ / Moon 🌙 button in the top bar, plus interactive theme selector cards in Settings.
 - **Theme Persistence & Auto Detection**: Remembers preference via `localStorage` and respects system `prefers-color-scheme`.
 
-### 9. **All-Device Mobile Optimization**
-- **Responsive Navigation**: Collapsible desktop sidebar with smooth transition to overlay mobile drawer with quick close.
-- **Adaptive Breakpoints**: Refined views for 375px/390px mobile screens, 768px/1024px tablets, and wide monitors.
-- **Mobile Action Header**: Compact global search, touch-friendly notification drawer, and mobile menu toggles.
+### 9. **Phone, Tablet and Desktop**
+- **Phones** (under 700px): a bar along the bottom.
+- **Tablets** (700px to 1099px): a narrow rail down the side.
+- **Desktops** (1100px and wider): a full sidebar.
+- Can be installed to the home screen. Addresses from the earlier layout (`/saved`, `/calendar` and so on) redirect to the new screens.
 
 ---
 
@@ -126,6 +115,12 @@ npm run dev:demo
 npm test
 ```
 
+```bash
+npm run lint
+```
+
+Pull requests run lint, tests and the build. A push to `main` runs the tests and build before it updates the database and deploys.
+
 ### Building for Production
 
 ```bash
@@ -174,26 +169,11 @@ The web app and the API must be served from the same address, because sign-in us
 
 ---
 
-## 🤖 Automated Discovery & Crawler Pipeline
+## 🤖 Automated Discovery
 
-MUN & Debate Central features a multi-tiered ingestion engine to discover competitions, conferences, moot courts, and workshops automatically:
-
-1. **Standalone CLI Crawler**:
-   ```bash
-   # Run discovery preview (dry-run)
-   npm run crawl:dry
-
-   # Run live ingestion
-   npm run crawl
-   ```
-   Scans RSS opportunity streams, legal journals, and circuit intelligence queries across Indian and international circuits. A detail that a post does not state, such as a deadline or event date, is left unknown.
-
-2. **Automated Scheduled Ingestion (GitHub Actions & Cloudflare Cron)**:
-   - **GitHub Actions Workflow** ([.github/workflows/scheduled-crawler.yml](file:///.github/workflows/scheduled-crawler.yml)): Runs daily at `06:00 UTC` to scan circuit feeds and ingest newly announced opportunities.
-   - **Cloudflare Worker Cron Trigger** ([worker/index.ts](file:///worker/index.ts)): Configured in `wrangler.toml` (`0 */6 * * *`) to automatically query active sources and generate approaching deadline notifications every 6 hours.
-
-3. **On-Demand Source Sync in UI**:
-   - Administrators can go to **Sources** (`/sources`) and click **"Sync"** on a source to fetch its feed immediately.
+- **Every 6 hours** (Cloudflare Cron, set in `wrangler.toml`) the server checks five active sources, longest unchecked first, and creates deadline alerts.
+- **On demand**, administrators can sync one source or all of them from **Sources** (`/sources`).
+- Words are matched whole when guessing an event's type, city and format. A detail that a post does not state, such as a deadline or event date, is left unknown.
 
 ---
 

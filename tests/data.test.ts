@@ -64,6 +64,41 @@ test('a stated deadline is read using the year the post was published', async ()
   assert.equal(old.registration_status, 'closed');
 });
 
+const POSTED = 'Mon, 19 Oct 2026 10:00:00 GMT';
+const crawlOne = async (title: string) => (await crawl(feed(item(title, POSTED)))).events[0];
+
+test('words are matched whole, so look-alikes are not events', async () => {
+  for (const title of ['Community cleanup drive', 'Communication skills for engineers', 'Immunology seminar']) {
+    assert.equal(await crawlOne(title), undefined, title);
+  }
+});
+
+test('a place, format or fee is not guessed from part of another word', async () => {
+  const event = await crawlOne('Debate challenge with increased prizes for freedom of speech');
+  assert.equal(event.city, null);
+  assert.equal(event.mode, 'unknown');
+  assert.equal(event.fee_status, 'unknown');
+});
+
+test('real mentions are still recognised, including short conference names and plurals', async () => {
+  const cases: [string, string, string | null][] = [
+    ['SIMUN Pune 2026 conference', 'mun', 'Pune'],
+    ['School MUNs in Delhi NCR', 'mun', 'Delhi'],
+    ['Debaters and debating societies meet in Mumbai', 'parliamentary_debate', 'Mumbai'],
+    ['Moot court competitions in Bengaluru', 'moot_court', 'Bangalore'],
+    ['Public speaking workshops, Chennai', 'workshop', 'Chennai'],
+    ['Inter-college oratory competition', 'public_speaking', null],
+  ];
+  for (const [title, category, city] of cases) {
+    const event = await crawlOne(title);
+    assert.ok(event, title);
+    assert.equal(event.primary_category, category, title);
+    assert.equal(event.city, city, title);
+  }
+  assert.equal((await crawlOne('Online debate in the college hall')).mode, 'online');
+  assert.equal((await crawlOne('Debate in the main auditorium')).mode, 'offline');
+});
+
 test('dates never reopen a closed event', () => {
   const event = { ...INITIAL_EVENTS[0], registration_status: 'closed' as const, registration_deadline: '2031-01-01T00:00:00Z', event_end_at: null };
   assert.equal(applyLifecycleStatus(event, new Date('2030-01-01T00:00:00Z')).registration_status, 'closed');

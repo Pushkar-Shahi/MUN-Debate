@@ -132,19 +132,6 @@ export interface EventRecord {
   updated_at: string;
 }
 
-// --- Event-Source Mapping ---
-
-export interface EventSourceMapping {
-  id: string;
-  event_id: string;
-  source_id: string;
-  source_event_id: string | null;
-  source_url: string | null;
-  field_provenance: Record<string, string> | null;
-  first_seen_at: string;
-  last_seen_at: string;
-}
-
 // --- Personal Tracking ---
 
 export type TrackingStatus =
@@ -174,25 +161,6 @@ export interface SavedEvent {
   created_at: string;
   updated_at: string;
   event?: EventRecord; // joined
-}
-
-// --- Sync Runs ---
-
-export type SyncStatus = 'running' | 'success' | 'partial' | 'failed';
-
-export interface SyncRun {
-  id: string;
-  source_id: string;
-  started_at: string;
-  ended_at: string | null;
-  status: SyncStatus;
-  events_discovered: number;
-  events_created: number;
-  events_updated: number;
-  events_skipped: number;
-  events_need_review: number;
-  errors: string | null;
-  retry_info: string | null;
 }
 
 // --- User Preferences ---
@@ -234,19 +202,6 @@ export interface Notification {
   event?: EventRecord;
 }
 
-// --- Duplicate Review ---
-
-export interface DuplicateReview {
-  id: string;
-  event_id_a: string;
-  event_id_b: string;
-  similarity_score: number;
-  match_fields: string[];
-  status: 'pending' | 'merged' | 'not_duplicate' | 'skipped';
-  created_at: string;
-  resolved_at: string | null;
-}
-
 // --- Filter Types ---
 
 export interface EventFilters {
@@ -286,36 +241,6 @@ export interface PaginatedResponse<T> {
   totalPages: number;
 }
 
-export interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-}
-
-// --- Dashboard Stats ---
-
-export interface DashboardStats {
-  upcomingEvents: number;
-  registrationOpen: number;
-  closingSoon: number;
-  onlineEvents: number;
-  savedEvents: number;
-  registeredEvents: number;
-}
-
-// --- Calendar Event ---
-
-export interface CalendarEvent {
-  id: string;
-  title: string;
-  start: string;
-  end: string;
-  type: 'registration_deadline' | 'event_start' | 'event_end' | 'milestone';
-  eventId: string;
-  category: EventCategory;
-  color: string;
-}
-
 // --- Category Labels ---
 
 export const CATEGORY_LABELS: Record<EventCategory, string> = {
@@ -340,53 +265,6 @@ export const CATEGORY_LABELS: Record<EventCategory, string> = {
   quiz_competition: 'Quiz Competition',
   hackathon_policy: 'Policy Hackathon',
   other: 'Other Competition',
-};
-
-export const CATEGORY_COLORS: Record<EventCategory, string> = {
-  mun: '#6366f1',
-  parliamentary_debate: '#8b5cf6',
-  bp_debate: '#a78bfa',
-  ap_debate: '#7c3aed',
-  world_schools_debate: '#2dd4bf',
-  public_forum_debate: '#14b8a6',
-  ld_debate: '#0d9488',
-  policy_debate: '#0891b2',
-  public_speaking: '#f59e0b',
-  extempore: '#f97316',
-  youth_parliament: '#ef4444',
-  legal_debate: '#ec4899',
-  policy_diplomacy: '#3b82f6',
-  online_debate_tournament: '#10b981',
-  workshop: '#06b6d4',
-  bootcamp: '#0284c7',
-  case_competition: '#e11d48',
-  moot_court: '#d97706',
-  quiz_competition: '#84cc16',
-  hackathon_policy: '#10b981',
-  other: '#6b7280',
-};
-
-export const STATUS_LABELS: Record<RegistrationStatus, string> = {
-  open: 'Registration Open',
-  opening_soon: 'Opening Soon',
-  closing_soon: 'Closing Soon',
-  closed: 'Closed',
-  upcoming_unverified: 'Status Unverified',
-  postponed: 'Postponed',
-  cancelled: 'Cancelled',
-  completed: 'Completed',
-};
-
-export const TRACKING_LABELS: Record<TrackingStatus, string> = {
-  interested: 'Interested',
-  shortlisted: 'Shortlisted',
-  planning_to_apply: 'Planning to Apply',
-  applied: 'Applied',
-  registered: 'Registered',
-  preparing: 'Preparing',
-  participated: 'Participated',
-  won_award: 'Won Award',
-  not_participating: 'Not Participating',
 };
 
 export const LOCATION_PRESETS = [
