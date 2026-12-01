@@ -102,9 +102,11 @@ export function TopBar({ onMenuToggle, onAddEvent }: TopBarProps) {
           {theme === 'dark' ? <Sun size={19} color="#f59e0b" /> : <Moon size={19} color="#6366f1" />}
         </button>
 
-        <button className="btn btn-primary btn-sm topbar-add-btn" onClick={onAddEvent} id="add-event-btn">
-          <Plus size={16} /> <span className="topbar-add-label">Add Event</span>
-        </button>
+        {user?.role === 'admin' && (
+          <button className="btn btn-primary btn-sm topbar-add-btn" onClick={onAddEvent} id="add-event-btn">
+            <Plus size={16} /> <span className="topbar-add-label">Add Event</span>
+          </button>
+        )}
 
         <div ref={notifRef} style={{ position: 'relative' }}>
           <button

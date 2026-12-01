@@ -3,7 +3,7 @@
 // ============================================================
 
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/layout/AppLayout';
@@ -22,6 +22,12 @@ import { useEffect, useRef } from 'react';
 
 // Configure QueryClient
 const queryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    // shortcut: a browser alert for failed saves; use a toast once the app has one.
+    onError: (error, _variables, _context, mutation) => {
+      if (!mutation.meta?.handlesError) window.alert(error.message);
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5, // 5 minutes

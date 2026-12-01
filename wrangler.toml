@@ -14,6 +14,12 @@ database_name = "mun-debate-central-db"
 database_id = "0d7a0941-2eab-4bd0-a2cc-d6341e921242"
 migrations_dir = "migrations"
 
+# Slows down password guessing on sign-in and sign-up
+[[ratelimits]]
+name = "AUTH_LIMITER"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
 # Cron triggers for scheduled ingestion and notifications
 [triggers]
 crons = ["0 */6 * * *"]  # Every 6 hours

@@ -6,8 +6,10 @@ import {
 import { useSources, useCreateSource, useTriggerSync, useVerificationSummary, useRunVerificationAudit } from '../hooks';
 import type { Source, SourceCategory, IntegrationMode } from '../types';
 import { formatDate, formatRelative, getHealthDotClass } from '../utils';
+import { useAuth } from '../context/AuthContext';
 
 export function SourcesPage() {
+  const isAdmin = useAuth().user?.role === 'admin';
   const { data: sources, isLoading } = useSources();
   const createSource = useCreateSource();
   const triggerSync = useTriggerSync();
@@ -35,7 +37,7 @@ export function SourcesPage() {
       const res = await runAudit.mutateAsync();
       setSyncFeedback({
         type: 'success',
-        message: res.message || 'Audit finished: all circuit listings verified successfully with 0 expired entries in active feed.',
+        message: res.message,
       });
       setTimeout(() => setSyncFeedback(null), 6000);
     } catch (err: any) {
@@ -138,19 +140,21 @@ export function SourcesPage() {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={handleSyncAll}
-            disabled={isSyncingAll}
-          >
-            <RefreshCw size={14} className={isSyncingAll ? 'spin-animation' : ''} />
-            {isSyncingAll ? 'Syncing Circuits...' : 'Sync All Sources'}
-          </button>
-          <button className="btn btn-primary btn-sm" onClick={() => setModalOpen(true)}>
-            <Plus size={16} /> Add Custom Source
-          </button>
-        </div>
+        {isAdmin && (
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={handleSyncAll}
+              disabled={isSyncingAll}
+            >
+              <RefreshCw size={14} className={isSyncingAll ? 'spin-animation' : ''} />
+              {isSyncingAll ? 'Syncing Circuits...' : 'Sync All Sources'}
+            </button>
+            <button className="btn btn-primary btn-sm" onClick={() => setModalOpen(true)}>
+              <Plus size={16} /> Add Custom Source
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sync Feedback Toast / Banner */}
@@ -211,7 +215,7 @@ export function SourcesPage() {
               Circuit Data Integrity & Automated Verification Engine
             </h2>
             <p style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', marginTop: '4px', maxWidth: '640px', lineHeight: 1.5 }}>
-              Continuously certifies domain credibility against accredited universities, prevents expired or fake entries from polluting active feeds, and enforces dynamic lifecycle transitions.
+              Checks each listing's link domain and dates, and shows expired events as closed. It cannot confirm that an event is genuine.
             </p>
           </div>
 
@@ -232,31 +236,33 @@ export function SourcesPage() {
           <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
             <div style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)', marginBottom: '4px' }}>Circuit Integrity Score</div>
             <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#10b981' }}>
-              {verificationSummary?.integrityRate ?? 100}%
+              {verificationSummary ? `${verificationSummary.integrityRate}%` : '—'}
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>Zero fake or corrupt items</div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>Listings with no expired deadline shown as open</div>
           </div>
 
           <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
             <div style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)', marginBottom: '4px' }}>Expired In Active Feed</div>
             <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#10b981' }}>
-              {verificationSummary?.expiredActiveCount ?? 0}
+              {verificationSummary?.expiredActiveCount ?? '—'}
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>Automatically segregated to archive</div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>Past deadline but not marked closed</div>
           </div>
 
           <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-            <div style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)', marginBottom: '4px' }}>Verified High Confidence</div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)', marginBottom: '4px' }}>High Confidence</div>
             <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-text-primary)' }}>
-              {verificationSummary ? `${verificationSummary.verifiedHighConfidence} / ${verificationSummary.totalScanned}` : '40 / 40'}
+              {verificationSummary ? `${verificationSummary.verifiedHighConfidence} / ${verificationSummary.totalScanned}` : '—'}
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>Passed all verification gates</div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>Scored high on link and date checks</div>
           </div>
 
           <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '14px', borderRadius: '10px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
             <div style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)', marginBottom: '4px' }}>Accredited Domains</div>
             <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-accent-primary)' }}>
-              100%
+              {verificationSummary?.totalScanned
+                ? `${Math.round((verificationSummary.whitelistedDomainCount / verificationSummary.totalScanned) * 100)}%`
+                : '—'}
             </div>
             <div style={{ fontSize: '0.7rem', color: 'var(--color-text-tertiary)', marginTop: '2px' }}>.edu, .ac.in & recognized circuits</div>
           </div>
@@ -362,17 +368,19 @@ export function SourcesPage() {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleSync(src.id, src.name)}
-                      disabled={isSyncing}
-                      style={{ fontSize: '0.78rem' }}
-                    >
-                      <RefreshCw size={13} className={isSyncing ? 'spin-animation' : ''} />
-                      {isSyncing ? 'Syncing...' : 'Sync Source Now'}
-                    </button>
-                  </div>
+                  {isAdmin && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleSync(src.id, src.name)}
+                        disabled={isSyncing}
+                        style={{ fontSize: '0.78rem' }}
+                      >
+                        <RefreshCw size={13} className={isSyncing ? 'spin-animation' : ''} />
+                        {isSyncing ? 'Syncing...' : 'Sync Source Now'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );

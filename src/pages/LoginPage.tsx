@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Radio, Eye, EyeOff, ArrowRight, Sparkles, Globe, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { DEMO_MODE } from '../services/config';
 
 type AuthMode = 'login' | 'signup';
 
@@ -37,8 +38,8 @@ export function LoginPage() {
       setError('Please enter your full name.');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (mode === 'signup' && password.length < 8) {
+      setError('Password must be at least 8 characters.');
       return;
     }
 
@@ -233,7 +234,10 @@ export function LoginPage() {
             </div>
 
             <div className="login-demo-hint">
-              <span style={{ fontWeight: 600 }}>Quick start:</span> Sign up with any email to create a demo account instantly.
+              <span style={{ fontWeight: 600 }}>{DEMO_MODE ? 'Demo mode:' : 'New here?'}</span>{' '}
+              {DEMO_MODE
+                ? 'Any email and password work, and data stays in this browser.'
+                : 'Create a free account to save events and track your applications.'}
             </div>
           </div>
         </div>

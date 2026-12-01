@@ -183,7 +183,10 @@ export function verifyEvent(event: EventRecord, now: Date = new Date()): Verific
 
   // 2. Date Chronology & Coherence Check (Max: 30 points)
   let dateLogicValid = true;
-  if (event.registration_deadline) {
+  if (!event.registration_deadline) {
+    dateLogicValid = false;
+    warnings.push('Registration deadline is unknown');
+  } else {
     const deadlineMs = new Date(event.registration_deadline).getTime();
     if (isNaN(deadlineMs)) {
       dateLogicValid = false;
@@ -296,10 +299,11 @@ export function verifyAllEvents(events: EventRecord[], now: Date = new Date()): 
 }
 
 /**
- * Automatically transitions event lifecycle based on current time
+ * Moves an event through its lifecycle from its own stored dates.
+ * A date can close an event; it never reopens one.
  */
 export function applyLifecycleStatus(event: EventRecord, now: Date = new Date()): EventRecord {
-  if (event.registration_status === 'cancelled' || event.registration_status === 'postponed') {
+  if (['cancelled', 'postponed', 'completed'].includes(event.registration_status)) {
     return event;
   }
 
@@ -312,6 +316,8 @@ export function applyLifecycleStatus(event: EventRecord, now: Date = new Date())
       return { ...event, registration_status: 'completed' };
     }
   }
+
+  if (status === 'closed') return event;
 
   if (event.registration_deadline) {
     const deadlineMs = new Date(event.registration_deadline).getTime();
@@ -337,46 +343,4 @@ export function applyLifecycleStatus(event: EventRecord, now: Date = new Date())
   }
 
   return { ...event, registration_status: status };
-}
-
-/**
- * Self-heals showcase seed data if viewed far in the future
- */
-export function selfHealShowcaseEvents(events: EventRecord[], now: Date = new Date()): EventRecord[] {
-  const nowMs = now.getTime();
-  let seedIndex = 0;
-
-  return events.map(event => {
-    const isSeed = event.id.startsWith('ev_') && !event.id.startsWith('ev_crawled_') && !event.id.startsWith('ev_sync_');
-    if (!isSeed || !event.registration_deadline) {
-      return applyLifecycleStatus(event, now);
-    }
-
-    const dMs = new Date(event.registration_deadline).getTime();
-    if (isNaN(dMs) || dMs < nowMs) {
-      seedIndex++;
-      const offsetDays = 10 + ((seedIndex * 3) % 35);
-      const newDeadline = new Date(nowMs + offsetDays * 24 * 60 * 60 * 1000);
-      newDeadline.setUTCHours(23, 59, 59, 0);
-
-      const eventStart = new Date(newDeadline.getTime() + 12 * 24 * 60 * 60 * 1000);
-      eventStart.setUTCHours(9, 0, 0, 0);
-
-      const eventEnd = new Date(eventStart.getTime() + 2 * 24 * 60 * 60 * 1000);
-      eventEnd.setUTCHours(18, 0, 0, 0);
-
-      return {
-        ...event,
-        registration_deadline: newDeadline.toISOString(),
-        event_start_at: eventStart.toISOString(),
-        event_end_at: eventEnd.toISOString(),
-        registration_status: offsetDays <= 7 ? 'closing_soon' : 'open',
-        last_verified_at: now.toISOString(),
-        data_confidence: 'high',
-        needs_review: false,
-      };
-    }
-
-    return applyLifecycleStatus(event, now);
-  });
 }

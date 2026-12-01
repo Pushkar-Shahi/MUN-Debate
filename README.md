@@ -42,19 +42,20 @@ MUN & Debate Central eliminates the friction of manually visiting dozens of circ
 ### 5. **Data Sources & Crawler Health (`/sources`)**
 - Directory of 10+ discovery sources: MyMUN, MUN.Events, Delhi MUN Circuit, Behes, Unstop, ISDS, Lawctopus, LawLit, and more.
 - Health status monitors (Healthy, Delayed, Manual Only) and events discovered metrics.
-- **Real-Time Sync**: Trigger on-demand sync for individual sources with animated status feedback.
-- **Custom Source Registry**: Register new circuit sources, RSS feeds, or manual entry links.
+- **On-Demand Sync** (administrators): Sync an individual source. A feed that cannot be read is recorded as failed.
+- **Custom Source Registry** (administrators): Register new circuit sources, RSS feeds, or manual entry links.
 
 ### 6. **Manual Event Creation**
-- Dedicated "Add Event" modal with validation for custom or invitation-only tournaments.
+- Dedicated "Add Event" modal (administrators) for custom or invitation-only tournaments.
 
 ---
 
-### 7. **Authentication & User Profiles**
-- **Dynamic Auth System (`/login`)**: Complete sign-in & sign-up flows with persistent session management (`localStorage`).
-- **Demo Account Shortcut**: Instant one-click "Fill Demo Account" credentials (`demo@muncentral.io` / `password123`) for effortless trial and testing.
-- **Protected Routes**: Secure navigation guarding personal trackers, applications, notes, and preferences.
-- **User Profile Menu**: Quick access in TopBar and Sidebar with profile details and clean sign-out.
+### 7. **Accounts & Permissions**
+- **Server accounts (`/login`)**: Students sign up with name, email and password. The browser turns the password into a key (PBKDF2-SHA256, 600,000 rounds) and sends only that key; the server stores a salted hash of it. This keeps each request within the free Workers plan.
+- **Sessions**: An HttpOnly cookie that lasts 30 days. Sign-in and sign-up attempts are rate limited.
+- **Private data**: Saved events, notes, preferences and notifications belong to one account.
+- **Administrators**: Only they can add or edit events and sources.
+- **Not built yet**: email verification and password reset.
 
 ### 8. **Dual Theme Engine (Dark & Light Modes)**
 - **Curated High-Contrast Palettes**: True dark mode (`#0f0f12`) and sleek modern light mode (`#f8fafc`) with zero visual contrast hiccups.
@@ -80,17 +81,16 @@ MUN & Debate Central eliminates the friction of manually visiting dozens of circ
   - Dynamic Dual Theme CSS system (Dark & Light mode variables)
 - **Backend & Database**:
   - **Cloudflare Workers with Static Assets (`[assets]`)**: Edge API routes and SPA routing handler (`worker/index.ts`)
-  - **Cloudflare D1**: Serverless relational SQLite database (`migrations/0001_initial_schema.sql`, `migrations/0002_seed_sources.sql`)
+  - **Cloudflare D1**: Serverless relational SQLite database (`migrations/`)
   - **Scheduled Triggers (Cron)**: Background deadline scanning and notification generation
-- **Client Storage Engine**:
-  - Seamless hybrid storage architecture: connects to Cloudflare Worker API when online, and falls back to persistent `localStorage` with rich verified mock seed data for offline / standalone use.
+- **Demo Mode** (`npm run dev:demo`): Runs without a server, using sample data kept in the browser. Other builds always use the server.
 
 ---
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 22.18+
 - npm or pnpm
 
 ### Installation
@@ -102,13 +102,29 @@ npm install
 
 ### Running Locally
 
+Start the API (local Worker and local database) in one terminal:
+
 ```bash
-# Start Vite development server
+npm run dev:api
+```
+
+Start the web app in a second terminal and open [http://localhost:5173](http://localhost:5173):
+
+```bash
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) in your browser.
-- Log in using your email/password, or click **"Fill Demo Account"** to test with `demo@muncentral.io` / `password123`.
+To try the interface with sample data and no server:
+
+```bash
+npm run dev:demo
+```
+
+### Tests
+
+```bash
+npm test
+```
 
 ### Building for Production
 
@@ -122,9 +138,9 @@ The production output will be generated in `dist/`.
 
 ## ☁️ Deploying to Cloudflare
 
-The project supports both **Cloudflare Workers + Static Assets** (unified single deployment) and **Cloudflare Pages**.
+The project deploys as one **Cloudflare Worker with Static Assets**.
 
-### Unified Cloudflare Worker + Static Assets (Recommended)
+### Unified Cloudflare Worker + Static Assets
 
 1. **Login to Cloudflare**:
    ```bash
@@ -137,10 +153,11 @@ The project supports both **Cloudflare Workers + Static Assets** (unified single
    ```
    Copy the `database_id` output and update it in `wrangler.toml`.
 
-3. **Apply Database Migrations**:
+3. **Apply Database Migrations** before deploying from your own computer. A push to `main` runs them automatically, so the GitHub token needs permission to edit D1 as well as Workers:
    ```bash
    npm run d1:migrate
    ```
+   Migration `0003` permanently deletes events the old crawler generated. Migration `0004` keeps the old ownerless saved list in `saved_events_legacy`.
 
 4. **Deploy Frontend & Worker Together**:
    ```bash
@@ -148,15 +165,12 @@ The project supports both **Cloudflare Workers + Static Assets** (unified single
    ```
    This builds the Vite frontend and deploys both the edge worker and the SPA static assets to Cloudflare in a single step!
 
-### Alternative: Cloudflare Pages Deployment
+5. **Make yourself an administrator**. Sign up on the site, then run this with your email:
+   ```bash
+   npx wrangler d1 execute DB --remote --command "UPDATE users SET role = 'admin' WHERE email = 'you@example.com'"
+   ```
 
-1. In the Cloudflare Dashboard, go to **Workers & Pages** → **Create application** → **Pages**.
-2. Connect your Git repository.
-3. Build configuration:
-   - **Framework preset**: Vite
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-   - **Environment Variable**: `VITE_API_URL` set to your Worker URL (or keep `/api` if binding a worker).
+The web app and the API must be served from the same address, because sign-in uses a same-site cookie.
 
 ---
 
@@ -172,14 +186,14 @@ MUN & Debate Central features a multi-tiered ingestion engine to discover compet
    # Run live ingestion
    npm run crawl
    ```
-   Scans RSS opportunity streams, legal journals, and circuit intelligence queries across Indian and international circuits, extracting title, category, format, registration links, and deadlines.
+   Scans RSS opportunity streams, legal journals, and circuit intelligence queries across Indian and international circuits. A detail that a post does not state, such as a deadline or event date, is left unknown.
 
 2. **Automated Scheduled Ingestion (GitHub Actions & Cloudflare Cron)**:
    - **GitHub Actions Workflow** ([.github/workflows/scheduled-crawler.yml](file:///.github/workflows/scheduled-crawler.yml)): Runs daily at `06:00 UTC` to scan circuit feeds and ingest newly announced opportunities.
    - **Cloudflare Worker Cron Trigger** ([worker/index.ts](file:///worker/index.ts)): Configured in `wrangler.toml` (`0 */6 * * *`) to automatically query active sources and generate approaching deadline notifications every 6 hours.
 
 3. **On-Demand Source Sync in UI**:
-   - Go to **Sources** (`/sources`) in the web interface and click **"Sync"** on any source adapter to trigger immediate live scraping and ingestion with animated progress feedback.
+   - Administrators can go to **Sources** (`/sources`) and click **"Sync"** on a source to fetch its feed immediately.
 
 ---
 

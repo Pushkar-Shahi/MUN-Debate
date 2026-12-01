@@ -64,7 +64,8 @@ export function ApplicationsPage() {
         }}
       >
         {PIPELINE_COLUMNS.map((col, colIdx) => {
-          const colEvents = saved.filter(s => s.status === col.id);
+          // A one-click save is "interested", which belongs to the first stage
+          const colEvents = saved.filter(s => (s.status === 'interested' ? 'shortlisted' : s.status) === col.id);
 
           return (
             <div

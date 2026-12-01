@@ -2,12 +2,15 @@
 // MUN & Debate Central — Cloudflare Worker API
 // ============================================================
 
-import { executeSourceCrawl } from './crawler';
+import { executeSourceCrawl } from './crawler.ts';
+import { deleteExpiredSessions, getSessionUser, login, logout, signup, type RateLimiter } from './auth.ts';
+import { errorResponse, jsonResponse, readBody } from './http.ts';
 
 export interface Env {
   DB: D1Database;
   ENVIRONMENT: string;
   ASSETS: Fetcher;
+  AUTH_LIMITER: RateLimiter;
 }
 
 // UUID generation compatible with Workers runtime
@@ -25,25 +28,33 @@ function slugify(text: string): string {
     .substring(0, 200);
 }
 
-// CORS headers
-function corsHeaders(): HeadersInit {
-  return {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Content-Type': 'application/json',
-  };
-}
+// The signed-in user's saved state for each event. Binds the user id twice.
+const SAVED_COLUMNS = `
+  (SELECT se.status FROM saved_events se WHERE se.event_id = e.id AND se.user_id = ?) as saved_status,
+  (SELECT se.id FROM saved_events se WHERE se.event_id = e.id AND se.user_id = ?) as saved_id`;
 
-function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: corsHeaders(),
-  });
-}
+// Registration can still be open: not closed, and no deadline that has passed.
+const STILL_ACTIVE = `(e.registration_status NOT IN ('closed', 'completed')
+  AND (e.registration_deadline IS NULL OR datetime(e.registration_deadline) >= datetime('now')))`;
 
-function errorResponse(message: string, status = 400): Response {
-  return jsonResponse({ success: false, error: message }, status);
+// Dates only move a status toward closed. Cancelled and postponed events are left alone.
+// shortcut: runs before every event read; leave it to the cron job alone once the table is large.
+async function refreshStatuses(db: D1Database): Promise<void> {
+  await db.prepare(
+    `UPDATE events SET registration_status = 'completed', updated_at = datetime('now')
+     WHERE registration_status NOT IN ('completed', 'cancelled', 'postponed')
+     AND datetime(event_end_at) < datetime('now')`
+  ).run();
+  await db.prepare(
+    `UPDATE events SET registration_status = 'closed', updated_at = datetime('now')
+     WHERE registration_status NOT IN ('closed', 'completed', 'cancelled', 'postponed')
+     AND datetime(registration_deadline) < datetime('now')`
+  ).run();
+  await db.prepare(
+    `UPDATE events SET registration_status = 'closing_soon', updated_at = datetime('now')
+     WHERE registration_status IN ('open', 'opening_soon', 'upcoming_unverified')
+     AND datetime(registration_deadline) <= datetime('now', '+7 days')`
+  ).run();
 }
 
 // ============================================================
@@ -51,7 +62,7 @@ function errorResponse(message: string, status = 400): Response {
 // ============================================================
 
 // --- Dashboard Stats ---
-async function getDashboardStats(db: D1Database): Promise<Response> {
+async function getDashboardStats(db: D1Database, userId: string): Promise<Response> {
   const now = new Date().toISOString();
   const weekFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -60,8 +71,8 @@ async function getDashboardStats(db: D1Database): Promise<Response> {
     db.prepare(`SELECT COUNT(*) as count FROM events WHERE registration_status = 'open'`).first<{count: number}>(),
     db.prepare(`SELECT COUNT(*) as count FROM events WHERE registration_deadline IS NOT NULL AND registration_deadline > ? AND registration_deadline <= ? AND registration_status != 'closed' AND registration_status != 'cancelled'`).bind(now, weekFromNow).first<{count: number}>(),
     db.prepare(`SELECT COUNT(*) as count FROM events WHERE mode = 'online' AND (event_start_at > ? OR event_start_at IS NULL)`).bind(now).first<{count: number}>(),
-    db.prepare(`SELECT COUNT(*) as count FROM saved_events`).first<{count: number}>(),
-    db.prepare(`SELECT COUNT(*) as count FROM saved_events WHERE status = 'registered'`).first<{count: number}>(),
+    db.prepare(`SELECT COUNT(*) as count FROM saved_events WHERE user_id = ?`).bind(userId).first<{count: number}>(),
+    db.prepare(`SELECT COUNT(*) as count FROM saved_events WHERE user_id = ? AND status = 'registered'`).bind(userId).first<{count: number}>(),
   ]);
 
   return jsonResponse({
@@ -78,10 +89,11 @@ async function getDashboardStats(db: D1Database): Promise<Response> {
 }
 
 // --- Events ---
-async function getEvents(db: D1Database, url: URL): Promise<Response> {
-  const page = parseInt(url.searchParams.get('page') || '1');
-  const limit = Math.min(parseInt(url.searchParams.get('limit') || '20'), 100);
+async function getEvents(db: D1Database, url: URL, userId: string): Promise<Response> {
+  const page = Math.max(1, parseInt(url.searchParams.get('page') || '1') || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '20') || 20));
   const offset = (page - 1) * limit;
+  const scope = url.searchParams.get('scope') || '';
   const search = url.searchParams.get('search') || '';
   const category = url.searchParams.get('category') || '';
   const mode = url.searchParams.get('mode') || '';
@@ -168,30 +180,33 @@ async function getEvents(db: D1Database, url: URL): Promise<Response> {
     params.push(sourceId);
   }
 
+  if (savedOnly) {
+    conditions.push('EXISTS (SELECT 1 FROM saved_events se WHERE se.event_id = e.id AND se.user_id = ?)');
+    params.push(userId);
+  }
+  if (scope === 'active') conditions.push(STILL_ACTIVE);
+  if (scope === 'archived') conditions.push(`NOT ${STILL_ACTIVE}`);
+  if (scope === 'closing_soon') {
+    conditions.push(`${STILL_ACTIVE} AND datetime(e.registration_deadline) <= datetime('now', '+7 days')`);
+  }
+
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const validSorts = ['event_start_at', 'registration_deadline', 'title', 'created_at', 'updated_at', 'city'];
   const sort = validSorts.includes(sortBy) ? sortBy : 'event_start_at';
   const order = sortOrder === 'desc' ? 'DESC' : 'ASC';
 
-  let fromClause = 'FROM events e';
-  if (savedOnly) {
-    fromClause = 'FROM events e INNER JOIN saved_events se ON e.id = se.event_id';
-  }
-
-  const countResult = await db.prepare(`SELECT COUNT(*) as total ${fromClause} ${where}`).bind(...params).first<{total: number}>();
+  const countResult = await db.prepare(`SELECT COUNT(*) as total FROM events e ${where}`).bind(...params).first<{total: number}>();
   const total = countResult?.total ?? 0;
 
   const events = await db.prepare(
-    `SELECT e.*, 
-     (SELECT se.status FROM saved_events se WHERE se.event_id = e.id) as saved_status,
-     (SELECT se.id FROM saved_events se WHERE se.event_id = e.id) as saved_id
-     ${fromClause} ${where}
-     ORDER BY 
+    `SELECT e.*, ${SAVED_COLUMNS}
+     FROM events e ${where}
+     ORDER BY
        CASE WHEN e.${sort} IS NULL THEN 1 ELSE 0 END,
        e.${sort} ${order}
      LIMIT ? OFFSET ?`
-  ).bind(...params, limit, offset).all();
+  ).bind(userId, userId, ...params, limit, offset).all();
 
   return jsonResponse({
     success: true,
@@ -203,13 +218,10 @@ async function getEvents(db: D1Database, url: URL): Promise<Response> {
   });
 }
 
-async function getEvent(db: D1Database, id: string): Promise<Response> {
+async function getEvent(db: D1Database, id: string, userId: string): Promise<Response> {
   const event = await db.prepare(
-    `SELECT e.*,
-     (SELECT se.status FROM saved_events se WHERE se.event_id = e.id) as saved_status,
-     (SELECT se.id FROM saved_events se WHERE se.event_id = e.id) as saved_id
-     FROM events e WHERE e.id = ?`
-  ).bind(id).first();
+    `SELECT e.*, ${SAVED_COLUMNS} FROM events e WHERE e.id = ?`
+  ).bind(userId, userId, id).first();
 
   if (!event) return errorResponse('Event not found', 404);
 
@@ -223,8 +235,8 @@ async function getEvent(db: D1Database, id: string): Promise<Response> {
 
   // Get saved event details
   const savedDetails = await db.prepare(
-    `SELECT * FROM saved_events WHERE event_id = ?`
-  ).bind(id).first();
+    `SELECT * FROM saved_events WHERE event_id = ? AND user_id = ?`
+  ).bind(id, userId).first();
 
   return jsonResponse({
     success: true,
@@ -362,7 +374,7 @@ async function updateEvent(db: D1Database, id: string, body: Record<string, unkn
 }
 
 // --- Saved Events ---
-async function getSavedEvents(db: D1Database, url: URL): Promise<Response> {
+async function getSavedEvents(db: D1Database, url: URL, userId: string): Promise<Response> {
   const status = url.searchParams.get('status') || '';
   const sortBy = url.searchParams.get('sort_by') || 'updated_at';
   const sortOrder = url.searchParams.get('sort_order') || 'desc';
@@ -383,39 +395,41 @@ async function getSavedEvents(db: D1Database, url: URL): Promise<Response> {
   const sort = validSorts[sortBy] || 'se.updated_at';
   const order = sortOrder === 'asc' ? 'ASC' : 'DESC';
 
-  const results = await db.prepare(
-    `SELECT se.*, e.title, e.organizer, e.primary_category, e.competition_format,
-     e.event_start_at, e.event_end_at, e.registration_deadline, e.city, e.country,
-     e.mode, e.registration_status, e.registration_url, e.official_event_url,
-     e.fee_status, e.fee_amount, e.fee_currency, e.eligibility_text, e.slug
-     FROM saved_events se
-     JOIN events e ON se.event_id = e.id
-     WHERE 1=1 ${where}
+  const saved = await db.prepare(
+    `SELECT se.* FROM saved_events se JOIN events e ON se.event_id = e.id
+     WHERE se.user_id = ? ${where}
      ORDER BY ${sort} ${order}`
-  ).bind(...params).all();
+  ).bind(userId, ...params).all();
+  const events = await db.prepare(
+    `SELECT e.* FROM events e JOIN saved_events se ON se.event_id = e.id WHERE se.user_id = ?`
+  ).bind(userId).all();
+  const eventsById = new Map((events.results ?? []).map(parseEventRow).map(e => [e.id, e]));
 
   return jsonResponse({
     success: true,
-    data: results.results ?? [],
+    data: (saved.results ?? []).map(row => {
+      const item = row as Record<string, unknown>;
+      return { ...item, event: eventsById.get(item.event_id) };
+    }),
   });
 }
 
-async function saveEvent(db: D1Database, body: Record<string, unknown>): Promise<Response> {
+async function saveEvent(db: D1Database, body: Record<string, unknown>, userId: string): Promise<Response> {
   const eventId = body.event_id as string;
   if (!eventId) return errorResponse('event_id is required');
 
   const event = await db.prepare('SELECT id FROM events WHERE id = ?').bind(eventId).first();
   if (!event) return errorResponse('Event not found', 404);
 
-  const existing = await db.prepare('SELECT id FROM saved_events WHERE event_id = ?').bind(eventId).first();
+  const existing = await db.prepare('SELECT id FROM saved_events WHERE event_id = ? AND user_id = ?').bind(eventId, userId).first();
   if (existing) return errorResponse('Event already saved');
 
   const id = generateId();
   await db.prepare(
-    `INSERT INTO saved_events (id, event_id, status, personal_notes, personal_priority)
-     VALUES (?, ?, ?, ?, ?)`
+    `INSERT INTO saved_events (id, user_id, event_id, status, personal_notes, personal_priority)
+     VALUES (?, ?, ?, ?, ?, ?)`
   ).bind(
-    id, eventId,
+    id, userId, eventId,
     (body.status as string) || 'interested',
     (body.personal_notes as string) || null,
     (body.personal_priority as number) || 3,
@@ -424,9 +438,13 @@ async function saveEvent(db: D1Database, body: Record<string, unknown>): Promise
   return jsonResponse({ success: true, data: { id } }, 201);
 }
 
-async function updateSavedEvent(db: D1Database, id: string, body: Record<string, unknown>): Promise<Response> {
-  const existing = await db.prepare('SELECT id FROM saved_events WHERE id = ?').bind(id).first();
-  if (!existing) return errorResponse('Saved event not found', 404);
+// Someone else's saved item answers exactly like one that does not exist.
+async function ownsSavedEvent(db: D1Database, id: string, userId: string): Promise<boolean> {
+  return !!(await db.prepare('SELECT id FROM saved_events WHERE id = ? AND user_id = ?').bind(id, userId).first());
+}
+
+async function updateSavedEvent(db: D1Database, id: string, body: Record<string, unknown>, userId: string): Promise<Response> {
+  if (!(await ownsSavedEvent(db, id, userId))) return errorResponse('Saved event not found', 404);
 
   const fields: string[] = [];
   const values: unknown[] = [];
@@ -445,14 +463,15 @@ async function updateSavedEvent(db: D1Database, id: string, body: Record<string,
   if (fields.length === 0) return errorResponse('No fields to update');
 
   fields.push("updated_at = datetime('now')");
-  values.push(id);
+  values.push(id, userId);
 
-  await db.prepare(`UPDATE saved_events SET ${fields.join(', ')} WHERE id = ?`).bind(...values).run();
+  await db.prepare(`UPDATE saved_events SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`).bind(...values).run();
   return jsonResponse({ success: true });
 }
 
-async function deleteSavedEvent(db: D1Database, id: string): Promise<Response> {
-  await db.prepare('DELETE FROM saved_events WHERE id = ?').bind(id).run();
+async function deleteSavedEvent(db: D1Database, id: string, userId: string): Promise<Response> {
+  if (!(await ownsSavedEvent(db, id, userId))) return errorResponse('Saved event not found', 404);
+  await db.prepare('DELETE FROM saved_events WHERE id = ? AND user_id = ?').bind(id, userId).run();
   return jsonResponse({ success: true });
 }
 
@@ -536,9 +555,19 @@ async function handleTriggerSync(db: D1Database, sourceId: string): Promise<Resp
   const source = await db.prepare('SELECT * FROM sources WHERE id = ?').bind(sourceId).first<Record<string, unknown>>();
   if (!source) return errorResponse('Source not found', 404);
 
-  const crawlResult = await executeSourceCrawl(sourceId, source.url as string);
+  const crawlResult = await executeSourceCrawl(sourceId);
   const now = new Date().toISOString();
 
+  if (crawlResult.errors.length > 0) {
+    const message = crawlResult.errors.join('; ');
+    await db.prepare(`UPDATE sources SET last_attempted_check = ?, health = 'failed', last_error = ? WHERE id = ?`)
+      .bind(now, message, sourceId).run();
+    await db.prepare(`INSERT INTO sync_runs (id, source_id, started_at, ended_at, status, errors) VALUES (?, ?, ?, ?, 'failed', ?)`)
+      .bind(crypto.randomUUID(), sourceId, now, now, message).run();
+    return errorResponse(`Sync failed for ${source.name}: ${message}`, 502);
+  }
+
+  const toFlag = (value: boolean | null) => (value === null ? null : Number(value));
   let createdCount = 0;
   for (const e of crawlResult.events) {
     const existing = await db.prepare('SELECT id FROM events WHERE slug = ? OR (official_event_url IS NOT NULL AND official_event_url = ?)').bind(e.slug, e.official_event_url).first<{id: string}>();
@@ -550,22 +579,22 @@ async function handleTriggerSync(db: D1Database, sourceId: string): Promise<Resp
           location_name, city, region, country, mode, eligibility_text, fee_amount, fee_currency,
           fee_status, registration_status, registration_url, official_event_url, committees, topics,
           awards, certificates, beginner_friendly, participation_type, is_manually_added, data_confidence,
-          first_discovered_at, last_seen_at
+          needs_review, first_discovered_at, last_seen_at
         ) VALUES (
           ?, ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, 0, ?,
-          ?, ?
+          ?, ?, ?
         )
       `).bind(
         e.id, e.title, e.slug, e.organizer, e.primary_category, e.competition_format, e.description,
         e.registration_open_at, e.registration_deadline, e.event_start_at, e.event_end_at, e.event_timezone,
         e.location_name, e.city, e.region, e.country, e.mode, e.eligibility_text, e.fee_amount, e.fee_currency,
         e.fee_status, e.registration_status, e.registration_url, e.official_event_url, JSON.stringify(e.committees), JSON.stringify(e.topics),
-        e.awards, e.certificates ? 1 : 0, e.beginner_friendly ? 1 : 0, e.participation_type, e.data_confidence,
-        e.first_discovered_at, e.last_seen_at
+        e.awards, toFlag(e.certificates), toFlag(e.beginner_friendly), e.participation_type, e.data_confidence,
+        toFlag(e.needs_review), e.first_discovered_at, e.last_seen_at
       ).run();
       createdCount++;
     } else {
@@ -576,7 +605,7 @@ async function handleTriggerSync(db: D1Database, sourceId: string): Promise<Resp
   // Update source statistics
   await db.prepare(`
     UPDATE sources
-    SET last_successful_check = ?, last_attempted_check = ?, health = 'healthy',
+    SET last_successful_check = ?, last_attempted_check = ?, health = 'healthy', last_error = NULL,
         events_discovered = events_discovered + ?, events_updated = events_updated + ?
     WHERE id = ?
   `).bind(now, now, createdCount, crawlResult.events.length - createdCount, sourceId).run();
@@ -622,19 +651,36 @@ async function getSyncRuns(db: D1Database, url: URL): Promise<Response> {
 }
 
 // --- Preferences ---
-async function getPreferences(db: D1Database): Promise<Response> {
-  const prefs = await db.prepare('SELECT * FROM user_preferences WHERE id = ?').bind('default').first();
-  return jsonResponse({ success: true, data: prefs ?? {} });
+const LIST_PREFERENCES = ['preferred_categories', 'preferred_cities', 'deadline_windows', 'excluded_sources'];
+
+function parseList(value: unknown): unknown[] {
+  try {
+    const list: unknown = JSON.parse(value as string);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
 }
 
-async function updatePreferences(db: D1Database, body: Record<string, unknown>): Promise<Response> {
+// One preferences row per account, keyed by the user id.
+async function ensurePreferences(db: D1Database, userId: string): Promise<void> {
+  await db.prepare('INSERT OR IGNORE INTO user_preferences (id) VALUES (?)').bind(userId).run();
+}
+
+async function getPreferences(db: D1Database, userId: string): Promise<Response> {
+  await ensurePreferences(db, userId);
+  const prefs = await db.prepare('SELECT * FROM user_preferences WHERE id = ?').bind(userId).first<Record<string, unknown>>();
+  const lists = Object.fromEntries(LIST_PREFERENCES.map(key => [key, parseList(prefs?.[key])]));
+  return jsonResponse({ success: true, data: { ...prefs, ...lists } });
+}
+
+async function updatePreferences(db: D1Database, body: Record<string, unknown>, userId: string): Promise<Response> {
   const fields: string[] = [];
   const values: unknown[] = [];
 
-  const jsonFields = ['preferred_categories', 'preferred_cities', 'deadline_windows', 'excluded_sources'];
   const scalarFields = ['preferred_mode', 'max_fee', 'preferred_eligibility', 'min_notice_days', 'default_sort', 'theme'];
 
-  for (const key of jsonFields) {
+  for (const key of LIST_PREFERENCES) {
     if (body[key] !== undefined) {
       fields.push(`${key} = ?`);
       values.push(JSON.stringify(body[key]));
@@ -651,28 +697,27 @@ async function updatePreferences(db: D1Database, body: Record<string, unknown>):
 
   fields.push("updated_at = datetime('now')");
 
-  await db.prepare(`UPDATE user_preferences SET ${fields.join(', ')} WHERE id = 'default'`).bind(...values).run();
+  await ensurePreferences(db, userId);
+  await db.prepare(`UPDATE user_preferences SET ${fields.join(', ')} WHERE id = ?`).bind(...values, userId).run();
   return jsonResponse({ success: true });
 }
 
 // --- Notifications ---
-async function getNotifications(db: D1Database, url: URL): Promise<Response> {
+async function getNotifications(db: D1Database, url: URL, userId: string): Promise<Response> {
   const unreadOnly = url.searchParams.get('unread') === 'true';
   const limit = Math.min(parseInt(url.searchParams.get('limit') || '50'), 100);
-
-  let where = '';
-  if (unreadOnly) where = 'WHERE n.is_read = 0';
 
   const results = await db.prepare(
     `SELECT n.*, e.title as event_title, e.slug as event_slug
      FROM notifications n
      LEFT JOIN events e ON n.event_id = e.id
-     ${where}
+     WHERE n.user_id = ? ${unreadOnly ? 'AND n.is_read = 0' : ''}
      ORDER BY n.created_at DESC
      LIMIT ?`
-  ).bind(limit).all();
+  ).bind(userId, limit).all();
 
-  const unreadCount = await db.prepare('SELECT COUNT(*) as count FROM notifications WHERE is_read = 0').first<{count: number}>();
+  const unreadCount = await db.prepare('SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND is_read = 0')
+    .bind(userId).first<{count: number}>();
 
   return jsonResponse({
     success: true,
@@ -681,11 +726,11 @@ async function getNotifications(db: D1Database, url: URL): Promise<Response> {
   });
 }
 
-async function markNotificationRead(db: D1Database, id: string): Promise<Response> {
+async function markNotificationRead(db: D1Database, id: string, userId: string): Promise<Response> {
   if (id === 'all') {
-    await db.prepare("UPDATE notifications SET is_read = 1").run();
+    await db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').bind(userId).run();
   } else {
-    await db.prepare("UPDATE notifications SET is_read = 1 WHERE id = ?").bind(id).run();
+    await db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').bind(id, userId).run();
   }
   return jsonResponse({ success: true });
 }
@@ -693,151 +738,33 @@ async function markNotificationRead(db: D1Database, id: string): Promise<Respons
 // --- Calendar ---
 async function getCalendarEvents(db: D1Database, url: URL): Promise<Response> {
   const start = url.searchParams.get('start') || new Date().toISOString().substring(0, 7) + '-01';
-  const end = url.searchParams.get('end') || '';
-
-  const params: unknown[] = [start];
-  let endWhere = '';
-  if (end) {
-    endWhere = 'AND (e.event_start_at <= ? OR e.registration_deadline <= ?)';
-    params.push(end, end);
-  }
+  const end = url.searchParams.get('end') || '9999-12-31';
+  const dates = ['registration_deadline', 'event_start_at', 'event_end_at'];
 
   const events = await db.prepare(
-    `SELECT e.id, e.title, e.slug, e.primary_category, e.event_start_at, e.event_end_at,
-     e.registration_deadline, e.registration_status, e.mode
-     FROM events e
-     WHERE (e.event_start_at >= ? OR e.registration_deadline >= ?) ${endWhere}
-     ORDER BY e.event_start_at ASC`
-  ).bind(...params, start).all();
+    `SELECT * FROM events
+     WHERE ${dates.map(column => `datetime(${column}) BETWEEN datetime(?) AND datetime(?)`).join(' OR ')}
+     ORDER BY event_start_at ASC`
+  ).bind(...dates.flatMap(() => [start, end])).all();
 
-  return jsonResponse({ success: true, data: events.results ?? [] });
-}
-
-// --- ICS Export ---
-async function exportICS(db: D1Database, url: URL): Promise<Response> {
-  const eventId = url.searchParams.get('event_id') || '';
-  const savedOnly = url.searchParams.get('saved') === 'true';
-
-  let events;
-  if (eventId) {
-    events = await db.prepare('SELECT * FROM events WHERE id = ?').bind(eventId).all();
-  } else if (savedOnly) {
-    events = await db.prepare(
-      `SELECT e.* FROM events e JOIN saved_events se ON e.id = se.event_id ORDER BY e.event_start_at`
-    ).all();
-  } else {
-    events = await db.prepare(
-      `SELECT * FROM events WHERE event_start_at IS NOT NULL ORDER BY event_start_at LIMIT 200`
-    ).all();
-  }
-
-  const icsLines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//MUN Debate Central//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
-  ];
-
-  for (const event of (events.results ?? [])) {
-    const e = event as Record<string, unknown>;
-    if (!e.event_start_at) continue;
-    const start = (e.event_start_at as string).replace(/[-:]/g, '').replace(/\.\d+/, '').replace('T', 'T');
-    const end = e.event_end_at
-      ? (e.event_end_at as string).replace(/[-:]/g, '').replace(/\.\d+/, '').replace('T', 'T')
-      : start;
-
-    icsLines.push('BEGIN:VEVENT');
-    icsLines.push(`UID:${e.id}@mundebatecentral`);
-    icsLines.push(`DTSTART:${start}`);
-    icsLines.push(`DTEND:${end}`);
-    icsLines.push(`SUMMARY:${(e.title as string).replace(/[,;\\]/g, ' ')}`);
-    if (e.description) icsLines.push(`DESCRIPTION:${(e.description as string).substring(0, 200).replace(/\n/g, '\\n')}`);
-    if (e.location_name || e.city) icsLines.push(`LOCATION:${[e.location_name, e.city, e.country].filter(Boolean).join(', ')}`);
-    if (e.official_event_url) icsLines.push(`URL:${e.official_event_url}`);
-    icsLines.push('END:VEVENT');
-  }
-  icsLines.push('END:VCALENDAR');
-
-  return new Response(icsLines.join('\r\n'), {
-    headers: {
-      'Content-Type': 'text/calendar; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="mun-debate-events.ics"',
-      'Access-Control-Allow-Origin': '*',
-    },
-  });
-}
-
-// --- CSV Export ---
-async function exportCSV(db: D1Database, url: URL): Promise<Response> {
-  const type = url.searchParams.get('type') || 'saved';
-
-  let rows;
-  if (type === 'saved') {
-    rows = await db.prepare(
-      `SELECT se.status, se.personal_notes, se.personal_priority, se.estimated_cost,
-       se.application_date, se.outcome, se.award_details,
-       e.title, e.organizer, e.primary_category, e.event_start_at, e.event_end_at,
-       e.registration_deadline, e.city, e.country, e.mode, e.registration_status,
-       e.registration_url, e.official_event_url, e.fee_status, e.fee_amount
-       FROM saved_events se JOIN events e ON se.event_id = e.id
-       ORDER BY se.updated_at DESC`
-    ).all();
-  } else {
-    rows = await db.prepare(
-      `SELECT title, organizer, primary_category, event_start_at, event_end_at,
-       registration_deadline, city, country, mode, registration_status,
-       registration_url, official_event_url, fee_status, fee_amount,
-       eligibility_text, participation_type
-       FROM events ORDER BY event_start_at`
-    ).all();
-  }
-
-  const data = rows.results ?? [];
-  if (data.length === 0) {
-    return new Response('No data to export', { status: 200, headers: corsHeaders() });
-  }
-
-  const headers = Object.keys(data[0] as Record<string, unknown>);
-  const csvLines = [headers.join(',')];
-
-  for (const row of data) {
-    const r = row as Record<string, unknown>;
-    csvLines.push(headers.map(h => {
-      const val = r[h];
-      if (val === null || val === undefined) return '';
-      const str = String(val);
-      return str.includes(',') || str.includes('"') || str.includes('\n')
-        ? `"${str.replace(/"/g, '""')}"` : str;
-    }).join(','));
-  }
-
-  return new Response(csvLines.join('\n'), {
-    headers: {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="mun-debate-${type}.csv"`,
-      'Access-Control-Allow-Origin': '*',
-    },
-  });
+  return jsonResponse({ success: true, data: (events.results ?? []).map(parseEventRow) });
 }
 
 // --- Closing Soon ---
-async function getClosingSoon(db: D1Database, url: URL): Promise<Response> {
+async function getClosingSoon(db: D1Database, url: URL, userId: string): Promise<Response> {
   const days = parseInt(url.searchParams.get('days') || '7');
   const now = new Date().toISOString();
   const future = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 
   const events = await db.prepare(
-    `SELECT e.*,
-     (SELECT se.status FROM saved_events se WHERE se.event_id = e.id) as saved_status,
-     (SELECT se.id FROM saved_events se WHERE se.event_id = e.id) as saved_id
+    `SELECT e.*, ${SAVED_COLUMNS}
      FROM events e
      WHERE e.registration_deadline IS NOT NULL
      AND e.registration_deadline > ?
      AND e.registration_deadline <= ?
      AND e.registration_status NOT IN ('closed', 'cancelled', 'completed')
      ORDER BY e.registration_deadline ASC`
-  ).bind(now, future).all();
+  ).bind(userId, userId, now, future).all();
 
   return jsonResponse({
     success: true,
@@ -874,8 +801,8 @@ function parseEventRow(row: unknown): Record<string, unknown> {
   try {
     if (typeof r.topics === 'string') r.topics = JSON.parse(r.topics as string);
   } catch { r.topics = []; }
-  r.certificates = r.certificates === 1;
-  r.beginner_friendly = r.beginner_friendly === 1;
+  r.certificates = r.certificates === null ? null : r.certificates === 1;
+  r.beginner_friendly = r.beginner_friendly === null ? null : r.beginner_friendly === 1;
   r.is_manually_added = r.is_manually_added === 1;
   r.needs_review = r.needs_review === 1;
   return r;
@@ -885,119 +812,121 @@ function parseEventRow(row: unknown): Record<string, unknown> {
 // Router
 // ============================================================
 
+async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
+  const { pathname } = url;
+  const method = request.method;
+  const db = env.DB;
+
+  // The session travels in a cookie, so writes must come from this site.
+  const origin = request.headers.get('Origin');
+  if (method !== 'GET' && origin && origin !== url.origin) return errorResponse('Cross-site request blocked', 403);
+
+  if (pathname === '/api/auth/signup' && method === 'POST') return signup(db, env.AUTH_LIMITER, request);
+  if (pathname === '/api/auth/login' && method === 'POST') return login(db, env.AUTH_LIMITER, request);
+  if (pathname === '/api/auth/logout' && method === 'POST') return logout(db, request);
+
+  // Everything below this line needs a signed-in user.
+  const user = await getSessionUser(db, request);
+  if (!user) return errorResponse('Sign in to continue.', 401);
+  if (pathname === '/api/auth/me' && method === 'GET') return jsonResponse({ success: true, data: user });
+
+  // Events and sources are shared by everyone, so only an administrator may change them.
+  if (method !== 'GET' && /^\/api\/(events|sources)(\/|$)/.test(pathname) && user.role !== 'admin') {
+    return errorResponse('Only an administrator can change events and sources.', 403);
+  }
+
+  if (method === 'GET' && /^\/api\/(dashboard|events|me\/saved-events)(\/|$)/.test(pathname)) {
+    await refreshStatuses(db);
+  }
+
+  const withBody = async (handle: (body: Record<string, unknown>) => Promise<Response>) => {
+    const body = await readBody(request);
+    return body ? handle(body) : errorResponse('The request body must be a JSON object.');
+  };
+
+  // Dashboard
+  if (pathname === '/api/dashboard' && method === 'GET') return getDashboardStats(db, user.id);
+
+  // Events
+  if (pathname === '/api/events' && method === 'GET') return getEvents(db, url, user.id);
+  if (pathname === '/api/events' && method === 'POST') return withBody(body => createEvent(db, body));
+  if (pathname === '/api/events/closing-soon' && method === 'GET') return getClosingSoon(db, url, user.id);
+  if (pathname === '/api/events/calendar' && method === 'GET') return getCalendarEvents(db, url);
+  if (pathname.match(/^\/api\/events\/([^/]+)$/) && method === 'GET') {
+    return getEvent(db, pathname.split('/')[3], user.id);
+  }
+  if (pathname.match(/^\/api\/events\/([^/]+)$/) && method === 'PATCH') {
+    return withBody(body => updateEvent(db, pathname.split('/')[3], body));
+  }
+
+  // Saved Events
+  if (pathname === '/api/me/saved-events' && method === 'GET') return getSavedEvents(db, url, user.id);
+  if (pathname === '/api/me/saved-events' && method === 'POST') return withBody(body => saveEvent(db, body, user.id));
+  if (pathname.match(/^\/api\/me\/saved-events\/([^/]+)$/) && method === 'PATCH') {
+    return withBody(body => updateSavedEvent(db, pathname.split('/')[4], body, user.id));
+  }
+  if (pathname.match(/^\/api\/me\/saved-events\/([^/]+)$/) && method === 'DELETE') {
+    return deleteSavedEvent(db, pathname.split('/')[4], user.id);
+  }
+
+  // Sources
+  if (pathname === '/api/sources' && method === 'GET') return getSources(db);
+  if (pathname === '/api/sources' && method === 'POST') return withBody(body => createSource(db, body));
+  if (pathname.match(/^\/api\/sources\/([^/]+)$/) && method === 'GET') {
+    return getSource(db, pathname.split('/')[3]);
+  }
+  if (pathname.match(/^\/api\/sources\/([^/]+)$/) && method === 'PATCH') {
+    return withBody(body => updateSource(db, pathname.split('/')[3], body));
+  }
+  if (pathname.match(/^\/api\/sources\/([^/]+)\/sync$/) && method === 'POST') {
+    return handleTriggerSync(db, pathname.split('/')[3]);
+  }
+
+  // Sync Runs
+  if (pathname === '/api/sync-runs' && method === 'GET') return getSyncRuns(db, url);
+
+  // Preferences
+  if (pathname === '/api/me/preferences' && method === 'GET') return getPreferences(db, user.id);
+  if (pathname === '/api/me/preferences' && method === 'PUT') {
+    return withBody(body => updatePreferences(db, body, user.id));
+  }
+
+  // Notifications
+  if (pathname === '/api/notifications' && method === 'GET') return getNotifications(db, url, user.id);
+  if (pathname.match(/^\/api\/notifications\/([^/]+)\/read$/) && method === 'POST') {
+    return markNotificationRead(db, pathname.split('/')[3], user.id);
+  }
+
+  // Duplicate Reviews
+  if (pathname === '/api/duplicate-reviews' && method === 'GET') return getDuplicateReviews(db);
+
+  return errorResponse('Not Found', 404);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const { pathname } = url;
-    const method = request.method;
-
-    // CORS preflight
-    if (method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders() });
-    }
-
-    // API Routes
     try {
-      // Dashboard
-      if (pathname === '/api/dashboard' && method === 'GET') return getDashboardStats(env.DB);
+      // `await` matters: without it a failing handler skips this catch.
+      if (url.pathname.startsWith('/api/')) return await handleApi(request, env, url);
 
-      // Events
-      if (pathname === '/api/events' && method === 'GET') return getEvents(env.DB, url);
-      if (pathname === '/api/events' && method === 'POST') {
-        const body = await request.json() as Record<string, unknown>;
-        return createEvent(env.DB, body);
-      }
-      if (pathname === '/api/events/closing-soon' && method === 'GET') return getClosingSoon(env.DB, url);
-      if (pathname === '/api/events/calendar' && method === 'GET') return getCalendarEvents(env.DB, url);
-      if (pathname.match(/^\/api\/events\/([^/]+)$/) && method === 'GET') {
-        const id = pathname.split('/')[3];
-        return getEvent(env.DB, id);
-      }
-      if (pathname.match(/^\/api\/events\/([^/]+)$/) && method === 'PATCH') {
-        const id = pathname.split('/')[3];
-        const body = await request.json() as Record<string, unknown>;
-        return updateEvent(env.DB, id, body);
-      }
-
-      // Saved Events
-      if (pathname === '/api/me/saved-events' && method === 'GET') return getSavedEvents(env.DB, url);
-      if (pathname === '/api/me/saved-events' && method === 'POST') {
-        const body = await request.json() as Record<string, unknown>;
-        return saveEvent(env.DB, body);
-      }
-      if (pathname.match(/^\/api\/me\/saved-events\/([^/]+)$/) && method === 'PATCH') {
-        const id = pathname.split('/')[4];
-        const body = await request.json() as Record<string, unknown>;
-        return updateSavedEvent(env.DB, id, body);
-      }
-      if (pathname.match(/^\/api\/me\/saved-events\/([^/]+)$/) && method === 'DELETE') {
-        const id = pathname.split('/')[4];
-        return deleteSavedEvent(env.DB, id);
-      }
-
-      // Sources
-      if (pathname === '/api/sources' && method === 'GET') return getSources(env.DB);
-      if (pathname === '/api/sources' && method === 'POST') {
-        const body = await request.json() as Record<string, unknown>;
-        return createSource(env.DB, body);
-      }
-      if (pathname.match(/^\/api\/sources\/([^/]+)$/) && method === 'GET') {
-        const id = pathname.split('/')[3];
-        return getSource(env.DB, id);
-      }
-      if (pathname.match(/^\/api\/sources\/([^/]+)$/) && method === 'PATCH') {
-        const id = pathname.split('/')[3];
-        const body = await request.json() as Record<string, unknown>;
-        return updateSource(env.DB, id, body);
-      }
-      if (pathname.match(/^\/api\/sources\/([^/]+)\/sync$/) && method === 'POST') {
-        const id = pathname.split('/')[3];
-        return handleTriggerSync(env.DB, id);
-      }
-
-      // Sync Runs
-      if (pathname === '/api/sync-runs' && method === 'GET') return getSyncRuns(env.DB, url);
-
-      // Preferences
-      if (pathname === '/api/me/preferences' && method === 'GET') return getPreferences(env.DB);
-      if (pathname === '/api/me/preferences' && method === 'PUT') {
-        const body = await request.json() as Record<string, unknown>;
-        return updatePreferences(env.DB, body);
-      }
-
-      // Notifications
-      if (pathname === '/api/notifications' && method === 'GET') return getNotifications(env.DB, url);
-      if (pathname.match(/^\/api\/notifications\/([^/]+)\/read$/) && method === 'POST') {
-        const id = pathname.split('/')[3];
-        return markNotificationRead(env.DB, id);
-      }
-
-      // Exports
-      if (pathname === '/api/export/ics' && method === 'GET') return exportICS(env.DB, url);
-      if (pathname === '/api/export/csv' && method === 'GET') return exportCSV(env.DB, url);
-
-      // Duplicate Reviews
-      if (pathname === '/api/duplicate-reviews' && method === 'GET') return getDuplicateReviews(env.DB);
-
-      // Non-API routes: serve static assets (SPA)
-      // Attempt to serve static file, fallback to index.html for SPA routing
-      if (env.ASSETS) {
-        const assetResponse = await env.ASSETS.fetch(request);
-        if (assetResponse.status !== 404) return assetResponse;
-        // SPA fallback — serve index.html for client-side routes
-        return env.ASSETS.fetch(new Request(new URL('/', request.url), request));
-      }
-      return errorResponse('Not Found', 404);
+      // Non-API routes: serve static assets, fallback to index.html for SPA routing
+      const assetResponse = await env.ASSETS.fetch(request);
+      if (assetResponse.status !== 404) return assetResponse;
+      return await env.ASSETS.fetch(new Request(new URL('/', request.url), request));
     } catch (err) {
       console.error('API Error:', err);
-      return errorResponse(`Internal Error: ${err instanceof Error ? err.message : 'Unknown'}`, 500);
+      return errorResponse('Something went wrong on the server.', 500);
     }
   },
 
   // Cron Triggers for scheduled ingestion
-  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: ScheduledEvent, env: Env): Promise<void> {
     console.log('Cron trigger fired:', event.cron);
     try {
+      await deleteExpiredSessions(env.DB);
+      await refreshStatuses(env.DB);
+
       // 1. Generate deadline notifications for user trackers
       await generateDeadlineNotifications(env.DB);
 
@@ -1027,23 +956,24 @@ async function generateDeadlineNotifications(db: D1Database): Promise<void> {
   for (const window of windows) {
     const future = new Date(Date.now() + window.days * 24 * 60 * 60 * 1000).toISOString();
     const events = await db.prepare(
-      `SELECT e.id, e.title, e.registration_deadline FROM events e
+      `SELECT e.id, e.title, e.registration_deadline, se.user_id FROM events e
        JOIN saved_events se ON e.id = se.event_id
        WHERE e.registration_deadline > ? AND e.registration_deadline <= ?
        AND e.registration_status NOT IN ('closed', 'cancelled', 'completed')
        AND NOT EXISTS (
          SELECT 1 FROM notifications n
-         WHERE n.event_id = e.id AND n.type = ?
+         WHERE n.event_id = e.id AND n.type = ? AND n.user_id = se.user_id
        )`
     ).bind(now, future, window.type).all();
 
     for (const event of (events.results ?? [])) {
       const e = event as Record<string, unknown>;
       await db.prepare(
-        `INSERT INTO notifications (id, event_id, type, title, message)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO notifications (id, user_id, event_id, type, title, message)
+         VALUES (?, ?, ?, ?, ?, ?)`
       ).bind(
         crypto.randomUUID(),
+        e.user_id,
         e.id,
         window.type,
         `Deadline Alert: ${e.title}`,

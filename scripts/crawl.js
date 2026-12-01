@@ -81,7 +81,8 @@ function classifyMode(text) {
   const l = text.toLowerCase();
   if (l.includes('hybrid')) return 'hybrid';
   if (l.includes('online') || l.includes('virtual') || l.includes('remote') || l.includes('zoom')) return 'online';
-  return 'offline';
+  if (l.includes('offline') || l.includes('in-person')) return 'offline';
+  return 'unknown';
 }
 
 function extractLocation(text) {
@@ -100,54 +101,36 @@ function extractLocation(text) {
   if (l.includes('oxford') || l.includes('cambridge') || l.includes('london')) return { city: 'London', region: 'UK', country: 'United Kingdom' };
   if (l.includes('boston') || l.includes('harvard')) return { city: 'Boston', region: 'MA', country: 'United States' };
   if (l.includes('online') || l.includes('virtual')) return { city: 'Online', region: 'Virtual Circuit', country: 'International' };
-  return { city: 'National Circuit', region: 'India', country: 'India' };
+  return { city: null, region: null, country: null };
 }
 
-function extractDeadline(text) {
+// A deadline only when the post states one. The year comes from the post's publish date.
+function extractDeadline(text, published) {
   const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   const regex = /(?:register by|deadline[:\s]+|submit by|apply by|last date[:\s]+)\s*([a-z]+)\s*(\d{1,2})/i;
   const match = text.match(regex);
-  const now = new Date();
-  if (match) {
-    const monthStr = match[1].toLowerCase().slice(0, 3);
-    const mIdx = months.indexOf(monthStr);
-    const day = parseInt(match[2], 10);
-    if (mIdx !== -1 && day >= 1 && day <= 31) {
-      let year = now.getFullYear();
-      let d = new Date(Date.UTC(year, mIdx, day, 18, 29, 59));
-      if (d.getTime() < now.getTime()) {
-        d = new Date(Date.UTC(year + 1, mIdx, day, 18, 29, 59));
-      }
-      if (d.getTime() > now.getTime()) {
-        return d.toISOString();
-      }
-    }
-  }
+  if (!match) return null;
+  const mIdx = months.indexOf(match[1].toLowerCase().slice(0, 3));
+  const day = parseInt(match[2], 10);
+  if (mIdx === -1 || day < 1 || day > 31) return null;
 
-  // Fallback: 14 to 28 days in future
-  const daysOffset = 14 + Math.floor(Math.random() * 14);
-  const future = new Date(now.getTime() + daysOffset * 24 * 60 * 60 * 1000);
-  return future.toISOString();
+  const base = new Date(published);
+  const inYear = (year) => new Date(Date.UTC(year, mIdx, day, 18, 29, 59));
+  let date = inYear(base.getUTCFullYear());
+  // "Register by Jan 5" in a December post means the following January.
+  if (base - date > 183 * 24 * 60 * 60 * 1000) date = inYear(base.getUTCFullYear() + 1);
+  return date.toISOString();
 }
 
 function extractFee(text) {
-  const l = text.toLowerCase();
-  if (l.includes('free') || l.includes('no fee') || l.includes('unpaid')) {
-    return { amount: 0, status: 'free' };
-  }
-  const prizeMatch = text.match(/(?:prize pool of|cash prizes of|prizes up to|inr|₹)\s*([0-9.,]+)\s*(?:l|k|lakh)?/i);
-  if (prizeMatch) {
-    return { amount: null, status: 'paid' };
-  }
-  return { amount: null, status: 'paid' };
+  return /\bfree\b|\bno fee\b/i.test(text)
+    ? { amount: 0, status: 'free' }
+    : { amount: null, status: 'unknown' };
 }
 
 function extractPrizes(text) {
   const prizeMatch = text.match(/(?:prize pool of|cash prizes of|prizes up to|prize of)\s*([^\],;.]+)/i);
-  if (prizeMatch) {
-    return `Prizes: ${prizeMatch[0].trim()}`;
-  }
-  return 'Certificates of Merit & Cash Honors';
+  return prizeMatch ? `Prizes: ${prizeMatch[0].trim()}` : null;
 }
 
 function slugify(text) {
@@ -276,30 +259,19 @@ async function run() {
       const category = classifyCategory(item.combined);
       const mode = classifyMode(item.combined);
       const loc = extractLocation(item.combined);
-      const deadline = extractDeadline(item.combined);
+      const deadline = extractDeadline(item.combined, item.pubDate);
       const fee = extractFee(item.combined);
       const awards = extractPrizes(item.combined);
 
-      const dDate = new Date(deadline);
-      // Pre-ingestion Verification Gate
-      if (isNaN(dDate.getTime()) || dDate.getTime() <= Date.now()) {
+      // Only events with a stated, upcoming deadline enter the catalog
+      if (!deadline || new Date(deadline).getTime() <= Date.now()) {
         continue;
       }
 
-      // Avoid Google News redirect links in catalog records
-      let eventUrl = item.link || 'https://lawctopus.com/';
-      if (eventUrl.includes('news.google.com')) {
-        eventUrl = 'https://lawctopus.com/';
-      }
-
-      const eventStart = new Date(dDate.getTime() + 6 * 24 * 60 * 60 * 1000).toISOString();
-      const eventEnd = new Date(dDate.getTime() + 8 * 24 * 60 * 60 * 1000).toISOString();
-
-      let organizer = 'Circuit Secretariat';
+      // Google News redirect links are not kept; no other link is substituted
+      const eventUrl = item.link && !item.link.includes('news.google.com') ? item.link : null;
       const byMatch = item.title.match(/by\s+([^\[\(;,]+)/i);
-      if (byMatch) {
-        organizer = byMatch[1].trim();
-      }
+      const organizer = byMatch ? byMatch[1].trim() : null;
 
       const id = `ev_crawled_${Math.random().toString(36).substring(2, 9)}`;
 
@@ -309,40 +281,40 @@ async function run() {
         slug,
         organizer,
         primary_category: category,
-        competition_format: `${category.replace(/_/g, ' ').toUpperCase()} Format`,
-        description: item.desc || `Discovered upcoming opportunity via automated source stream. Registration open for eligible debaters, delegates, and teams.`,
-        registration_open_at: item.pubDate,
+        competition_format: null,
+        description: item.desc || null,
+        registration_open_at: null,
         registration_deadline: deadline,
-        event_start_at: eventStart,
-        event_end_at: eventEnd,
-        event_timezone: 'Asia/Kolkata',
-        location_name: loc.city !== 'Online' ? `${loc.city} Campus & Venues` : 'Virtual Zoom Platform',
+        event_start_at: null,
+        event_end_at: null,
+        event_timezone: null,
+        location_name: null,
         city: loc.city,
         region: loc.region,
         country: loc.country,
         mode,
-        eligibility_text: 'Open to registered student delegations, debaters, and institutional teams.',
-        eligibility_categories: ['open', 'undergraduate', 'college'],
+        eligibility_text: null,
+        eligibility_categories: [],
         fee_amount: fee.amount,
-        fee_currency: 'INR',
+        fee_currency: null,
         fee_status: fee.status,
         registration_status: 'open',
         registration_url: eventUrl,
         official_event_url: eventUrl,
-        committees: ['Championship Preliminary Rounds', 'Open Novice Break'],
-        topics: ['Constitutional Law, Geopolitics & Public Policy Agendas'],
+        committees: [],
+        topics: [],
         awards,
-        certificates: true,
-        beginner_friendly: true,
-        participation_type: 'individual',
+        certificates: null,
+        beginner_friendly: null,
+        participation_type: 'unknown',
         max_team_size: null,
-        contact_info: item.link || null,
+        contact_info: null,
         is_manually_added: false,
-        data_confidence: 'high',
-        needs_review: false,
+        data_confidence: 'low',
+        needs_review: true,
         first_discovered_at: new Date().toISOString(),
         last_seen_at: new Date().toISOString(),
-        last_verified_at: new Date().toISOString(),
+        last_verified_at: null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
