@@ -6,18 +6,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as api from '../services/api';
 import type { EventFilters, SavedEvent, Source, UserPreferences } from '../types';
 
-// --- Dashboard ---
-export function useDashboardStats() {
-  return useQuery({
-    queryKey: ['dashboard-stats'],
-    queryFn: async () => {
-      const res = await api.fetchDashboardStats();
-      return res.data;
-    },
-    refetchInterval: 60000,
-  });
-}
-
 // --- Events ---
 export function useEvents(filters: EventFilters) {
   return useQuery({
@@ -41,16 +29,6 @@ export function useEvent(id: string) {
   });
 }
 
-export function useClosingSoon(days = 7) {
-  return useQuery({
-    queryKey: ['closing-soon', days],
-    queryFn: async () => {
-      const res = await api.fetchClosingSoon(days);
-      return res.data;
-    },
-  });
-}
-
 export function useCalendarEvents(start: string, end: string) {
   return useQuery({
     queryKey: ['calendar-events', start, end],
@@ -68,7 +46,6 @@ export function useCreateEvent() {
     mutationFn: api.createEvent,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['events'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-stats'] });
     },
   });
 }
@@ -93,7 +70,6 @@ export function useSaveEvent() {
       qc.invalidateQueries({ queryKey: ['saved-events'] });
       qc.invalidateQueries({ queryKey: ['events'] });
       qc.invalidateQueries({ queryKey: ['event'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-stats'] });
     },
   });
 }
@@ -118,7 +94,7 @@ export function useDeleteSavedEvent() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['saved-events'] });
       qc.invalidateQueries({ queryKey: ['events'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      qc.invalidateQueries({ queryKey: ['event'] });
     },
   });
 }
@@ -153,7 +129,6 @@ export function useTriggerSync() {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ['sources'] });
       qc.invalidateQueries({ queryKey: ['events'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-stats'] });
     },
   });
 }
@@ -220,7 +195,6 @@ export function useRunVerificationAudit() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['verification-summary'] });
       qc.invalidateQueries({ queryKey: ['events'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-stats'] });
     },
   });
 }

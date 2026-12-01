@@ -4,7 +4,7 @@
 
 import type {
   EventRecord, EventFilters, Source, SavedEvent,
-  UserPreferences, Notification, DashboardStats, PaginatedResponse,
+  UserPreferences, Notification, PaginatedResponse,
 } from '../types';
 import { executeSourceCrawl } from '../../worker/crawler';
 import { CURRENT_USER_ID_KEY, DEMO_MODE, SESSION_EXPIRED_EVENT } from './config';
@@ -102,34 +102,6 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     throw new Error(body?.error || `The server did not answer properly (status ${res.status}).`);
   }
   return body as T;
-}
-
-// --- Dashboard ---
-export async function fetchDashboardStats(): Promise<{ success: boolean; data: DashboardStats }> {
-  if (!DEMO_MODE) return request('/dashboard');
-
-  const store = await initStore();
-  const now = new Date().toISOString();
-  const weekFromNow = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-
-  const upcomingEvents = store.events.filter(e => (!e.event_start_at || e.event_start_at > now) && e.registration_status !== 'cancelled').length;
-  const registrationOpen = store.events.filter(e => e.registration_status === 'open').length;
-  const closingSoon = store.events.filter(e => e.registration_deadline && e.registration_deadline > now && e.registration_deadline <= weekFromNow && e.registration_status !== 'closed').length;
-  const onlineEvents = store.events.filter(e => e.mode === 'online').length;
-  const savedEvents = store.saved.length;
-  const registeredEvents = store.saved.filter(s => s.status === 'registered').length;
-
-  return {
-    success: true,
-    data: {
-      upcomingEvents,
-      registrationOpen,
-      closingSoon,
-      onlineEvents,
-      savedEvents,
-      registeredEvents,
-    },
-  };
 }
 
 // --- Events ---
@@ -354,22 +326,6 @@ export async function createEvent(event: Partial<EventRecord>): Promise<{ succes
   store.events.unshift(newRecord);
   setStorage(getStorageKeys().EVENTS, store.events);
   return { success: true, data: { id, slug } };
-}
-
-export async function fetchClosingSoon(days = 7): Promise<{ success: boolean; data: EventRecord[] }> {
-  if (!DEMO_MODE) return request(`/events/closing-soon?days=${days}`);
-
-  const store = await initStore();
-  const now = Date.now();
-  const cutoff = now + days * 24 * 60 * 60 * 1000;
-  const closing = store.events
-    .filter(e => {
-      if (!e.registration_deadline) return false;
-      const d = new Date(e.registration_deadline).getTime();
-      return d > now && d <= cutoff && e.registration_status !== 'closed' && e.registration_status !== 'cancelled';
-    })
-    .sort((a, b) => new Date(a.registration_deadline!).getTime() - new Date(b.registration_deadline!).getTime());
-  return { success: true, data: closing };
 }
 
 export async function fetchCalendarEvents(start: string, end: string): Promise<{ success: boolean; data: EventRecord[] }> {

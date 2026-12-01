@@ -8,35 +8,24 @@ A personal centralized discovery, tracking, and management platform for Model Un
 
 MUN & Debate Central eliminates the friction of manually visiting dozens of circuit websites, college portals, and social media flyers to discover upcoming opportunities, check eligibility, track registration deadlines, and register teams.
 
-### 1. **Discovery & Exploration Engine**
-- **Unified Directory**: Aggregates Model UN, British Parliamentary (BP), Asian Parliamentary (AP), World Schools (WSDC), Workshops & Masterclasses, Moot Courts, Case Competitions, Youth Parliament, and Public Speaking championships.
-- **Deep Multi-Axis Filtering**:
-  - **Category**: MUN, Parliamentary Debate, BP, AP, Workshops & Masterclasses, Bootcamps, Case Competitions, Moot Courts, Quizzes, Policy Hackathons, Youth Parliament, Legal Debate, Public Speaking, Extempore, etc.
-  - **Participation Mode**: In-Person (Offline), Virtual (Online), or Hybrid.
-  - **Geographic Circuits**: Delhi NCR, Mumbai, Bangalore, Jaipur, International, or Online.
-  - **Registration Status & Fee**: Free / Paid / Scholarship available, Open, Closing Soon.
-  - **Closing Window Filter**: Filter events closing within 24 hours, 3 days, 7 days, or 14 days.
-- **Two View Modes**:
-  - **Grid View**: Rich cards with countdown badges, host information, fee status, and direct action buttons.
-  - **Compact List View**: Sleek rows optimized for scanning large circuits rapidly.
+### 1. **Home (`/`)**
+- The next registration deadline, with a countdown. Your own saved events that you have not applied to come first.
+- Upcoming deadlines, how many events sit in each application stage, and a small month calendar.
 
-### 2. **High-Urgency Deadline Radar (`/closing-soon`)**
-- Live countdown gauges with urgency styling:
-  - 🔴 **Urgent (< 24 Hours / < 3 Days)**
-  - 🟡 **Closing Soon (< 7 Days)**
-  - 🔵 **Standard Window (< 14 Days)**
-- Direct one-click access to official registration forms and portals.
+### 2. **Explore (`/events`)**
+- Search, quick category chips (Model UN, Debate, Moot court, Workshops), and filters for status, mode, city, closing window and free entry. Filters are kept in the address, so a view can be bookmarked or shared.
+- CSV and calendar export of the event list.
+- An event page shows the deadline and the facts the source stated. Anything it did not state reads **Not stated**.
 
-### 3. **Interactive Calendar & iCal Export (`/calendar`)**
-- Month schedule grid highlighting registration deadlines vs. conference days.
-- Selected date agenda sidebar showing all events due or occurring on that day.
-- **iCalendar (.ics) Export**: One-click export to Google Calendar, Apple Calendar, or Microsoft Outlook.
+### 3. **Deadlines (`/deadlines`)**
+- **List**: grouped into this week, later this month, later, and date not announced.
+- **Month**: registration cutoffs and event days, with the selected day listed underneath.
+- **iCalendar (.ics) export** for Google Calendar, Apple Calendar or Outlook.
 
-### 4. **Personal Application Tracker (`/saved` & `/applications`)**
-- **Five Pipeline Stages**: Shortlisted → Planning to Apply → Applied / Submitted → Seat Confirmed → Active Preparation.
-- **Interactive Kanban Board**: Move events between application stages.
-- **Delegate Notes & Checklists**: Track custom preparation tasks (position paper drafts, resolution clauses, team contact details).
-- **Portfolio & Trophy Cabinet (`/completed`)**: Events marked *Participated* or *Won Award* are collected here. There is no field yet for typing award details.
+### 4. **My events (`/my-events`)**
+- **Five stages**: Saved → Planning → Applied → Confirmed → Done. Wider screens show them side by side; phones show one at a time.
+- **Notes & checklists** on each saved event's page, plus an *I won an award* mark once it is done. There is no field yet for typing award details.
+- CSV and calendar export of your saved events.
 
 ### 5. **Data Sources & Crawler Health (`/sources`)**
 - Directory of 10+ discovery sources: MyMUN, MUN.Events, Delhi MUN Circuit, Behes, Unstop, ISDS, Lawctopus, LawLit, and more. The collector reads Lawctopus's RSS feed and Google News searches; it does not read the other sites directly.
@@ -58,13 +47,14 @@ MUN & Debate Central eliminates the friction of manually visiting dozens of circ
 
 ### 8. **Dual Theme Engine (Dark & Light Modes)**
 - **Curated High-Contrast Palettes**: True dark mode (`#0f0f12`) and sleek modern light mode (`#f8fafc`) with zero visual contrast hiccups.
-- **Instant Toggle**: Sun ☀️ / Moon 🌙 button in TopBar, plus interactive theme selector cards in Settings.
+- **Instant Toggle**: Sun ☀️ / Moon 🌙 button in the top bar, plus interactive theme selector cards in Settings.
 - **Theme Persistence & Auto Detection**: Remembers preference via `localStorage` and respects system `prefers-color-scheme`.
 
-### 9. **All-Device Mobile Optimization**
-- **Responsive Navigation**: Collapsible desktop sidebar with smooth transition to overlay mobile drawer with quick close.
-- **Adaptive Breakpoints**: Refined views for 375px/390px mobile screens, 768px/1024px tablets, and wide monitors.
-- **Mobile Action Header**: Compact global search, touch-friendly notification drawer, and mobile menu toggles.
+### 9. **Phone, Tablet and Desktop**
+- **Phones** (under 700px): a bar along the bottom.
+- **Tablets** (700px to 1099px): a narrow rail down the side.
+- **Desktops** (1100px and wider): a full sidebar.
+- Can be installed to the home screen. Addresses from the earlier layout (`/saved`, `/calendar` and so on) redirect to the new screens.
 
 ---
 

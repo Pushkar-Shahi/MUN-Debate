@@ -2,50 +2,30 @@
 // TopBar Component
 // ============================================================
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Search, Bell, Plus, Menu, Sun, Moon, LogOut, User, ChevronDown,
+  Bell, Plus, Sun, Moon, LogOut, User, ChevronDown, Database,
 } from 'lucide-react';
 import { useNotifications, useMarkNotificationRead } from '../../hooks';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { formatRelative } from '../../utils';
+import { formatRelative, initials } from '../../utils';
 
 interface TopBarProps {
-  onMenuToggle: () => void;
   onAddEvent: () => void;
 }
 
-export function TopBar({ onMenuToggle, onAddEvent }: TopBarProps) {
+export function TopBar({ onAddEvent }: TopBarProps) {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
   const { user, logout } = useAuth();
-  const [searchValue, setSearchValue] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const { data: notifData } = useNotifications();
   const markRead = useMarkNotificationRead();
   const notifRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
-  const searchTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  const handleSearch = useCallback((value: string) => {
-    setSearchValue(value);
-    if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    searchTimeout.current = setTimeout(() => {
-      if (value.trim()) {
-        navigate(`/events?search=${encodeURIComponent(value.trim())}`);
-      }
-    }, 400);
-  }, [navigate]);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (searchValue.trim()) {
-      navigate(`/events?search=${encodeURIComponent(searchValue.trim())}`);
-    }
-  };
 
   // Close dropdowns on outside click
   useEffect(() => {
@@ -70,27 +50,8 @@ export function TopBar({ onMenuToggle, onAddEvent }: TopBarProps) {
     navigate('/login');
   };
 
-  const userInitials = user?.name
-    ? user.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
-    : '??';
-
   return (
     <header className="topbar">
-      <button className="btn btn-ghost btn-icon topbar-mobile-menu" onClick={onMenuToggle} id="mobile-menu-btn">
-        <Menu size={20} />
-      </button>
-
-      <form className="search-bar" onSubmit={handleSearchSubmit}>
-        <Search className="search-icon" size={16} />
-        <input
-          type="text"
-          placeholder="Search events, conferences, debates..."
-          value={searchValue}
-          onChange={e => handleSearch(e.target.value)}
-          id="global-search"
-        />
-      </form>
-
       <div className="topbar-actions">
         <button
           className="btn btn-ghost btn-icon"
@@ -114,6 +75,8 @@ export function TopBar({ onMenuToggle, onAddEvent }: TopBarProps) {
             onClick={() => setShowNotifications(!showNotifications)}
             style={{ position: 'relative' }}
             id="notifications-btn"
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            aria-expanded={showNotifications}
           >
             <Bell size={20} />
             {unreadCount > 0 && (
@@ -179,8 +142,10 @@ export function TopBar({ onMenuToggle, onAddEvent }: TopBarProps) {
             className="topbar-user-btn"
             onClick={() => setShowUserMenu(!showUserMenu)}
             id="user-menu-btn"
+            aria-label="Your account"
+            aria-expanded={showUserMenu}
           >
-            <div className="topbar-user-avatar">{userInitials}</div>
+            <div className="topbar-user-avatar">{initials(user?.name)}</div>
             <ChevronDown size={14} className="topbar-user-chevron" />
           </button>
 
@@ -201,6 +166,14 @@ export function TopBar({ onMenuToggle, onAddEvent }: TopBarProps) {
                 >
                   <User size={15} /> Profile & Settings
                 </button>
+                {user?.role === 'admin' && (
+                  <button
+                    className="topbar-menu-item"
+                    onClick={() => { setShowUserMenu(false); navigate('/sources'); }}
+                  >
+                    <Database size={15} /> Sources
+                  </button>
+                )}
                 <button
                   className="topbar-menu-item topbar-menu-item-danger"
                   onClick={handleLogout}

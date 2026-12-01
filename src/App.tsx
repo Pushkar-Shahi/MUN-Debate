@@ -8,14 +8,11 @@ import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { EventsPage } from './pages/EventsPage';
-import { EventDetailPage } from './pages/EventDetailPage';
-import { ClosingSoonPage } from './pages/ClosingSoonPage';
-import { CalendarPage } from './pages/CalendarPage';
-import { SavedEventsPage } from './pages/SavedEventsPage';
-import { ApplicationsPage } from './pages/ApplicationsPage';
-import { CompletedPage } from './pages/CompletedPage';
+import { HomePage } from './pages/HomePage';
+import { ExplorePage } from './pages/ExplorePage';
+import { EventPage } from './pages/EventPage';
+import { DeadlinesPage } from './pages/DeadlinesPage';
+import { MyEventsPage } from './pages/MyEventsPage';
 import { SourcesPage } from './pages/SourcesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { useEffect, useRef } from 'react';
@@ -99,14 +96,17 @@ export default function App() {
                   </ProtectedRoute>
                 }
               >
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/events" element={<EventsPage />} />
-                <Route path="/events/:id" element={<EventDetailPage />} />
-                <Route path="/closing-soon" element={<ClosingSoonPage />} />
-                <Route path="/calendar" element={<CalendarPage />} />
-                <Route path="/saved" element={<SavedEventsPage />} />
-                <Route path="/applications" element={<ApplicationsPage />} />
-                <Route path="/completed" element={<CompletedPage />} />
+                <Route path="/" element={<HomePage />} />
+                <Route path="/events" element={<ExplorePage />} />
+                <Route path="/events/:id" element={<EventPage />} />
+                <Route path="/deadlines" element={<DeadlinesPage />} />
+                <Route path="/my-events" element={<MyEventsPage />} />
+                {/* Addresses from before the redesign, still in bookmarks and home-screen shortcuts */}
+                <Route path="/closing-soon" element={<Navigate to="/deadlines" replace />} />
+                <Route path="/calendar" element={<Navigate to="/deadlines?view=month" replace />} />
+                <Route path="/saved" element={<Navigate to="/my-events" replace />} />
+                <Route path="/applications" element={<Navigate to="/my-events" replace />} />
+                <Route path="/completed" element={<Navigate to="/my-events?stage=done" replace />} />
                 <Route path="/sources" element={<SourcesPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

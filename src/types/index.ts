@@ -241,17 +241,6 @@ export interface PaginatedResponse<T> {
   totalPages: number;
 }
 
-// --- Dashboard Stats ---
-
-export interface DashboardStats {
-  upcomingEvents: number;
-  registrationOpen: number;
-  closingSoon: number;
-  onlineEvents: number;
-  savedEvents: number;
-  registeredEvents: number;
-}
-
 // --- Category Labels ---
 
 export const CATEGORY_LABELS: Record<EventCategory, string> = {
@@ -276,29 +265,6 @@ export const CATEGORY_LABELS: Record<EventCategory, string> = {
   quiz_competition: 'Quiz Competition',
   hackathon_policy: 'Policy Hackathon',
   other: 'Other Competition',
-};
-
-export const STATUS_LABELS: Record<RegistrationStatus, string> = {
-  open: 'Registration Open',
-  opening_soon: 'Opening Soon',
-  closing_soon: 'Closing Soon',
-  closed: 'Closed',
-  upcoming_unverified: 'Status Unverified',
-  postponed: 'Postponed',
-  cancelled: 'Cancelled',
-  completed: 'Completed',
-};
-
-export const TRACKING_LABELS: Record<TrackingStatus, string> = {
-  interested: 'Interested',
-  shortlisted: 'Shortlisted',
-  planning_to_apply: 'Planning to Apply',
-  applied: 'Applied',
-  registered: 'Registered',
-  preparing: 'Preparing',
-  participated: 'Participated',
-  won_award: 'Won Award',
-  not_participating: 'Not Participating',
 };
 
 export const LOCATION_PRESETS = [

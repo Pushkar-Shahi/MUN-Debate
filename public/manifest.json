@@ -40,31 +40,24 @@
   ],
   "shortcuts": [
     {
-      "name": "All Opportunities",
+      "name": "Explore events",
       "short_name": "Explore",
       "url": "/events",
-      "description": "Discover upcoming MUNs, debates, workshops and moot courts",
+      "description": "Find Model UN, debate and moot court events",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Closing Soon Radar",
+      "name": "Deadlines",
       "short_name": "Deadlines",
-      "url": "/closing-soon",
-      "description": "High-urgency deadlines expiring soon",
+      "url": "/deadlines",
+      "description": "Registrations closing soon, as a list or a month",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Tournament Calendar",
-      "short_name": "Calendar",
-      "url": "/calendar",
-      "description": "Interactive calendar agenda and schedule",
-      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Saved Applications",
-      "short_name": "Tracker",
-      "url": "/saved",
-      "description": "Track pipeline and preparation checklists",
+      "name": "My events",
+      "short_name": "My events",
+      "url": "/my-events",
+      "description": "Your saved events and applications",
       "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192" }]
     }
   ]
